@@ -6,11 +6,11 @@ import {
   createPlaylistAtom, backAtom, showToastAtom,
 } from '../store/player'
 import TrackList from './TrackList'
-import { Cover, IconBtn, Skeleton, formatTime } from './ui'
+import { Cover, IconBtn, Skeleton, formatTime, DownloadAll } from './ui'
 import { useT } from '../i18n'
 import type { CollectionPage, Track } from '../types'
 
-function Header({ cover, kind, title, name, subtitle, tracks, children }: {
+export function Header({ cover, kind, title, name, subtitle, tracks, children }: {
   cover: React.ReactNode
   kind: string
   title: React.ReactNode
@@ -109,6 +109,7 @@ export function CollectionView({ id }: { id: string }) {
         >
           <LibraryBig className="w-6 h-6" />
         </IconBtn>
+        <DownloadAll tracks={page.tracks} />
       </Header>
       <TrackList tracks={page.tracks} contextName={page.title} showAlbum={!isAlbum} />
     </div>
@@ -131,7 +132,9 @@ export function LikedView() {
         name={t('lib.liked')}
         subtitle=""
         tracks={liked}
-      />
+      >
+        <DownloadAll tracks={liked} />
+      </Header>
       {liked.length ? <TrackList tracks={liked} contextName={t('lib.liked')} /> : <p className="text-sm text-zs-muted">{t('col.emptyLiked')}</p>}
     </div>
   )
@@ -172,6 +175,7 @@ export function PlaylistView({ id }: { id: string }) {
         >
           <Trash className="w-5 h-5" />
         </IconBtn>
+        <DownloadAll tracks={playlist.tracks} />
       </Header>
       {playlist.tracks.length
         ? <TrackList tracks={playlist.tracks} contextName={playlist.name} playlistId={id} />

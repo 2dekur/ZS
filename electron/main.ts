@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, nativeTheme, protocol, net, Tray, Menu, nativeImage } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, nativeTheme, protocol, net, Tray, Menu, nativeImage, globalShortcut, clipboard } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { autoUpdater } from 'electron-updater'
@@ -10,6 +10,8 @@ import { initState, getItem, setItem, flushState, savedSettings } from './state'
 import { importLink } from './importer'
 import { syncedLyrics } from './lrclib'
 import { setActivity, discordAvailable, type Playing } from './discord'
+import * as offline from './offline'
+import type { Track } from './ytmusic'
 
 nativeTheme.themeSource = 'dark'
 
@@ -77,7 +79,8 @@ function createWindow() {
     webPreferences,
     show: false,
   })
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  // Launched at Windows startup: stay in the tray until the user opens Zsound.
+  mainWindow.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) mainWindow?.show() })
   // Closing hides to the tray (music keeps playing) unless turned off in Settings.
   mainWindow.on('close', (e) => {
     if (quitting || savedSettings().closeToTray === false) return
@@ -146,6 +149,7 @@ const str = (v: unknown, max = 300) => (typeof v === 'string' ? v.slice(0, max) 
 let lastQuality: Quality = 'zs'
 
 async function bufferStream(id: string, whole: boolean) {
+  if (offline.has(id)) return
   const r = await resolve(id)
   const f = r && pick(r, lastQuality)
   if (f) (whole ? zsbuf.fill : zsbuf.warm)(`${id}:${f.itag}`, f)
@@ -158,6 +162,7 @@ async function handleAudio(req: Request): Promise<Response> {
   const id = asId(u.pathname.replace(/^\//, ''))
   const q = asQuality(u.searchParams.get('q'))
   lastQuality = q
+  if (offline.has(id)) return offline.serve(id, req.headers.get('range'))
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await resolve(id, { force: attempt > 0 })
     const f = r && pick(r, q)
@@ -237,10 +242,23 @@ app.whenReady().then(() => {
   protocol.handle('zsa', (req) => handleAudio(req).catch((e) => new Response(String(e.message), { status: 500 })))
   const resources = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources')
   initEngine({ userData: app.getPath('userData'), bundledYtdlp: path.join(resources, 'bin', 'ytdlp', 'yt-dlp.exe') })
+  offline.initOffline(app.getPath('userData'), (s) => mainWindow?.webContents.send('offline:state', s))
   createWindow()
   createTray()
+  setGlobalKeys(savedSettings().globalKeys !== false)
   if (app.isPackaged) setupUpdater()
 })
+
+// Media controls from anywhere in Windows, even when Zsound is in the background.
+const GLOBAL_KEYS: [string, string][] = [
+  ['Control+Alt+Space', 'toggle'], ['Control+Alt+Right', 'next'], ['Control+Alt+Left', 'previous'],
+  ['Control+Alt+Up', 'volup'], ['Control+Alt+Down', 'voldown'],
+]
+function setGlobalKeys(on: boolean) {
+  globalShortcut.unregisterAll()
+  if (on) for (const [accel, cmd] of GLOBAL_KEYS) globalShortcut.register(accel, () => sendCommand(cmd))
+}
+app.on('will-quit', () => globalShortcut.unregisterAll())
 
 app.on('second-instance', showMain)
 app.on('before-quit', () => {
@@ -298,8 +316,25 @@ ipcMain.on('np:update', (_e, np) => {
   setActivity(nowPlaying, savedSettings().discord === true)
 })
 ipcMain.on('player:command', (_e, cmd) => {
-  if (cmd === 'toggle' || cmd === 'next' || cmd === 'previous') sendCommand(cmd)
+  if (['toggle', 'next', 'previous', 'volup', 'voldown'].includes(cmd)) sendCommand(cmd)
 })
+ipcMain.on('app:global-keys', (_e, on) => setGlobalKeys(on === true))
+ipcMain.handle('app:startup', (_e, on?: boolean) => {
+  if (typeof on === 'boolean') app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] })
+  return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin
+})
+ipcMain.handle('share:image', (_e, dataUrl) => {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,') || dataUrl.length > 8_000_000) return false
+  clipboard.writeImage(nativeImage.createFromDataURL(dataUrl))
+  return true
+})
+
+// Offline downloads.
+const asTracks = (v: unknown): Track[] =>
+  (Array.isArray(v) ? v : []).filter((t): t is Track => typeof t?.id === 'string' && /^[\w-]{11}$/.test(t.id) && typeof t.title === 'string').slice(0, 2000)
+ipcMain.on('offline:download', (_e, tracks, q) => offline.enqueue(asTracks(tracks), asQuality(q)))
+ipcMain.on('offline:remove', (_e, id) => { try { offline.remove(asId(id)) } catch { /* ignore bad ids */ } })
+ipcMain.handle('offline:list', () => offline.list())
 ipcMain.on('mini:toggle', toggleMini)
 ipcMain.handle('discord:available', () => discordAvailable())
 
@@ -328,6 +363,7 @@ ipcMain.on('stream:preload', (_e, id) => {
 })
 ipcMain.handle('stream:stats', () => zsbuf.stats())
 ipcMain.handle('stream:info', async (_e, id, q) => {
+  if (offline.has(asId(id))) return offline.meta(id)
   const quality = asQuality(q)
   const r = await resolve(asId(id))
   const f = r && pick(r, quality)

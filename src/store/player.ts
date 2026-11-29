@@ -1,6 +1,7 @@
 import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
-import type { Track, Playlist, Settings, RepeatMode, StreamMeta, View, Shelf, UpdateState } from '../types'
+import type { Track, Playlist, Settings, RepeatMode, StreamMeta, View, Shelf, UpdateState, DownloadState } from '../types'
+import type { Play } from '../audio/insights'
 import { tr } from '../i18n'
 import { fileStorage } from './storage'
 import { primaryArtist } from '../audio/algo'
@@ -47,6 +48,17 @@ export const panelAtom = persist<'none' | 'queue' | 'lyrics'>('panel', 'none')
 export const homeCacheAtom = persist<{ key: string; at: number; shelves: Shelf[] } | null>('homeCache', null)
 export const dismissedUpdateAtom = persist<string | null>('dismissedUpdate', null)
 export const skipsAtom = persist<{ tracks: Record<string, number>; artists: Record<string, number> }>('skips', { tracks: {}, artists: {} })
+/** Local listening log for ZS Wrapped and smart playlists (never leaves the PC). */
+export const playsAtom = persist<Play[]>('plays', [])
+export const weeklyAtom = persist<{ week: string; tracks: Track[] } | null>('weekly', null)
+
+export const recordPlayAtom = atom(null, (get, set, play: Play) => {
+  set(playsAtom, [...get(playsAtom), play].slice(-5000))
+})
+
+// --- downloads & sleep timer (session) ---
+export const downloadsAtom = atom<Record<string, DownloadState>>({})
+export const sleepAtom = atom<{ at: number | null; endOfTrack: boolean }>({ at: null, endOfTrack: false })
 
 // --- app ---
 export interface AppInfo { version: string; packaged: boolean; hardwareAcceleration: boolean; hardwareAccelerationPref: boolean }

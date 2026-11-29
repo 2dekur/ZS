@@ -77,6 +77,8 @@ export default function SettingsView() {
   const [info, setInfo] = useAtom(appInfoAtom)
   const [discord, setDiscord] = useState(false)
   useEffect(() => { window.zsound.discordAvailable().then(setDiscord) }, [])
+  const [startup, setStartup] = useState(false)
+  useEffect(() => { window.zsound.startup().then(setStartup) }, [])
   const t = useT()
   const patch = (p: Partial<typeof s>) => setS((prev) => ({ ...prev, ...p }))
   const preset = (Object.keys(EQ_PRESETS) as (keyof typeof EQ_PRESETS)[]).find((k) => EQ_PRESETS[k].every((v, i) => v === s.eq[i]))
@@ -218,6 +220,12 @@ export default function SettingsView() {
       </Section>
 
       <Section title={t('set.perf')}>
+        <Line label={t('set.startup')} desc={t('set.startupDesc')}>
+          <Toggle label={t('set.startup')} on={startup} onChange={(v) => { window.zsound.startup(v).then(setStartup) }} />
+        </Line>
+        <Line label={t('set.globalKeys')} desc={t('set.globalKeysDesc')}>
+          <Toggle label={t('set.globalKeys')} on={s.globalKeys !== false} onChange={(v) => { patch({ globalKeys: v }); window.zsound.setGlobalKeys(v) }} />
+        </Line>
         <Line label={t('set.tray')} desc={t('set.trayDesc')}>
           <Toggle label={t('set.tray')} on={s.closeToTray !== false} onChange={(v) => patch({ closeToTray: v })} />
         </Line>

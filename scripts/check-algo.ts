@@ -73,4 +73,33 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   { time: 10, text: 'Hook' }, { time: 24.09, text: 'Last night' }, { time: 60.5, text: 'Hook' },
 ])
 
+// Insights: stats + smart playlists from the play log.
+const { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } = await import('../src/audio/insights.ts')
+const now = Date.UTC(2026, 10, 26, 20)
+const play = (id: string, artist: string, daysAgo: number, secs = 180) => ({ ...t(id, `T${id}`, artist), at: now - daysAgo * DAY, secs })
+const log = [
+  play('r1', 'Tiakola', 1), play('r1', 'Tiakola', 2), play('r1', 'Tiakola', 3), play('r1', 'Tiakola', 4),
+  play('r2', 'Vacra', 1), play('r2', 'Vacra', 2), play('r2', 'Vacra', 5),
+  play('o1', 'Oria', 60), play('o1', 'Oria', 61), play('o1', 'Oria', 62),
+  play('s1', 'Skip', 1, 5),
+]
+const sum = summarize(log, now - 30 * DAY)
+assert.equal(sum.plays, 7, 'a 5 s skip does not count, 60-day-old plays are outside the window')
+assert.equal(sum.minutes, 21)
+assert.equal(sum.artists[0].name, 'Tiakola')
+assert.deepEqual(onRepeat(log, now).map((x) => x.id), ['r1', 'r2'])
+assert.deepEqual(forgottenFavorites(log, [t('lk', 'Liked old', 'Someone')], now).map((x) => x.id), ['lk', 'o1'])
+assert.deepEqual(discoverySeeds(log, [], now).map((x) => x.id), ['r1', 'r2'])
+assert.equal(isoWeek(Date.UTC(2026, 10, 26)), '2026-W48')
+assert.equal(isoWeek(Date.UTC(2027, 0, 1)), '2026-W53')
+
+// Offline vault: AES-256-CTR round trip, ciphertext differs from the audio.
+const { seal, open } = await import('../electron/vault.ts')
+const { randomBytes } = await import('node:crypto')
+const key = randomBytes(32)
+const audio = randomBytes(100_000)
+const sealed = seal(key, audio)
+assert.ok(!sealed.subarray(16, 1016).equals(audio.subarray(0, 1000)))
+assert.ok(open(key, sealed).equals(audio))
+
 console.log('ZS algo OK')

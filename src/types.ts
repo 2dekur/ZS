@@ -79,10 +79,15 @@ export interface Settings {
   closeToTray?: boolean
   dynamicColor?: boolean
   discord?: boolean
+  speed?: number
+  globalKeys?: boolean
 }
 
+export interface DownloadState { status: 'queued' | 'downloading' | 'done' | 'error' | 'removed'; progress?: number }
+export type SmartId = 'repeat' | 'forgotten' | 'weekly'
+
 export interface NowPlaying { title: string; artist: string; thumbnail: string; playing: boolean; duration: number; position: number }
-export type RemoteCommand = 'toggle' | 'next' | 'previous'
+export type RemoteCommand = 'toggle' | 'next' | 'previous' | 'volup' | 'voldown'
 
 export type View =
   | { kind: 'home' }
@@ -93,6 +98,9 @@ export type View =
   | { kind: 'playlist'; id: string }
   | { kind: 'collection'; id: string }
   | { kind: 'artist'; id: string }
+  | { kind: 'stats' }
+  | { kind: 'downloads' }
+  | { kind: 'smart'; id: SmartId }
 
 declare global {
   interface Window {
@@ -119,6 +127,13 @@ declare global {
       sendCommand: (cmd: RemoteCommand) => void
       onCommand: (cb: (cmd: RemoteCommand) => void) => () => void
       toggleMini: () => void
+      setGlobalKeys: (on: boolean) => void
+      startup: (on?: boolean) => Promise<boolean>
+      copyImage: (dataUrl: string) => Promise<boolean>
+      download: (tracks: Track[], q: Quality) => void
+      removeDownload: (id: string) => void
+      downloads: () => Promise<{ track: Track; size: number; savedAt: number }[]>
+      onDownloadState: (cb: (s: DownloadState & { id: string }) => void) => () => void
       discordAvailable: () => Promise<boolean>
       appInfo: () => Promise<{ version: string; packaged: boolean; hardwareAcceleration: boolean; hardwareAccelerationPref: boolean }>
       setHardwareAcceleration: (on: boolean) => Promise<boolean>

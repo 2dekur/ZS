@@ -29,6 +29,6 @@ export function flushState() {
   fs.renameSync(tmp, file)
 }
 
-export function savedSettings(): { closeToTray?: boolean; discord?: boolean } {
+export function savedSettings(): { closeToTray?: boolean; discord?: boolean; globalKeys?: boolean } {
   try { return JSON.parse(data['zs.settings'] ?? '{}') } catch { return {} }
 }

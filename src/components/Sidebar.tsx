@@ -1,5 +1,5 @@
 import { useAtomValue, useSetAtom } from 'jotai'
-import { House, Search, Library, Settings, Plus, Heart } from 'lucide-react'
+import { House, Search, Library, Settings, Plus, Heart, ChartNoAxesColumn } from 'lucide-react'
 import { viewAtom, navigateAtom, playlistsAtom, likedAtom, createPlaylistAtom } from '../store/player'
 import { Cover } from './ui'
 import { useT } from '../i18n'
@@ -9,6 +9,7 @@ const NAV = [
   { kind: 'home', key: 'nav.home', Icon: House },
   { kind: 'search', key: 'nav.search', Icon: Search },
   { kind: 'library', key: 'nav.library', Icon: Library },
+  { kind: 'stats', key: 'nav.stats', Icon: ChartNoAxesColumn },
 ] as const
 
 export default function Sidebar() {

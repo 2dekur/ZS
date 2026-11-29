@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
-import { useSetAtom } from 'jotai'
-import { AudioLines } from 'lucide-react'
-import { contextMenuAtom, navigateAtom } from '../store/player'
+import { useAtomValue, useSetAtom } from 'jotai'
+import { AudioLines, CircleArrowDown, CircleCheck } from 'lucide-react'
+import { contextMenuAtom, navigateAtom, downloadsAtom, settingsAtom, showToastAtom } from '../store/player'
+import { useT } from '../i18n'
 import type { Track } from '../types'
 
 export function formatTime(s: number) {
@@ -61,6 +62,31 @@ export function useOpenMenu() {
     e.stopPropagation()
     set({ x: e.clientX, y: e.clientY, track, ...extra })
   }
+}
+
+/** Downloads a whole list for offline listening; shows a check once everything is saved. */
+export function DownloadAll({ tracks }: { tracks: Track[] }) {
+  const downloads = useAtomValue(downloadsAtom)
+  const quality = useAtomValue(settingsAtom).quality
+  const toast = useSetAtom(showToastAtom)
+  const t = useT()
+  if (!tracks.length) return null
+  const missing = tracks.filter((tr) => downloads[tr.id]?.status !== 'done')
+  const done = missing.length === 0
+  return (
+    <IconBtn
+      title={t(done ? 'dl.done' : 'dl.all')}
+      active={done}
+      onClick={() => {
+        if (done) return
+        window.zsound.download(missing, quality)
+        toast(t('dl.queued', { n: missing.length }))
+      }}
+      className="w-10 h-10"
+    >
+      {done ? <CircleCheck className="w-6 h-6" /> : <CircleArrowDown className="w-6 h-6" />}
+    </IconBtn>
+  )
 }
 
 /** Artist name that opens the artist page when we know their id. */

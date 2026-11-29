@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { Heart, Plus, Import, LoaderCircle } from 'lucide-react'
-import { likedAtom, playlistsAtom, navigateAtom, createPlaylistAtom, showToastAtom } from '../store/player'
+import { Heart, Plus, Import, LoaderCircle, CircleArrowDown } from 'lucide-react'
+import { likedAtom, playlistsAtom, navigateAtom, createPlaylistAtom, showToastAtom, downloadsAtom } from '../store/player'
+import { SmartCover } from './InsightsViews'
 import { Cover } from './ui'
 import { useT } from '../i18n'
 
@@ -79,6 +80,7 @@ export default function LibraryView() {
   const navigate = useSetAtom(navigateAtom)
   const createPlaylist = useSetAtom(createPlaylistAtom)
   const [importing, setImporting] = useState(false)
+  const downloaded = Object.values(useAtomValue(downloadsAtom)).filter((d) => d.status === 'done').length
   const t = useT()
 
   return (
@@ -117,6 +119,23 @@ export default function LibraryView() {
             <Import className="w-8 h-8 text-zs-muted" />
           </div>
           <div className="text-sm text-zs-text hl">{t('lib.import')}</div>
+        </button>
+      </div>
+      <h2 className="text-xl font-semibold text-zs-text mt-10 mb-3">{t('lib.forYou')}</h2>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
+        {(['repeat', 'forgotten', 'weekly'] as const).map((id) => (
+          <button key={id} type="button" onClick={() => navigate({ kind: 'smart', id })} className="card lift group p-2.5 rounded-2xl text-left">
+            <SmartCover id={id} size="w-full aspect-square mb-2" icon="w-10 h-10" />
+            <div className="text-sm text-zs-text truncate hl">{t(`smart.${id}` as const)}</div>
+            <div className="text-xs text-zs-muted line-clamp-2">{t(`smart.${id}.desc` as const)}</div>
+          </button>
+        ))}
+        <button type="button" onClick={() => navigate({ kind: 'downloads' })} className="card lift group p-2.5 rounded-2xl text-left">
+          <div className="w-full aspect-square mb-2 rounded-2xl flex items-center justify-center border border-white/10" style={{ background: 'linear-gradient(135deg, #1c3fb8, #0d1d55)' }}>
+            <CircleArrowDown className="w-10 h-10 text-white" />
+          </div>
+          <div className="text-sm text-zs-text truncate hl">{t('nav.downloads')}</div>
+          <div className="text-xs text-zs-muted">{t('lib.songs', { n: downloaded })}</div>
         </button>
       </div>
       {importing && <ImportDialog onClose={() => setImporting(false)} />}

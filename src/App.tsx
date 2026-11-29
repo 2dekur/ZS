@@ -8,6 +8,7 @@ import LibraryView from './components/LibraryView'
 import SettingsView from './components/SettingsView'
 import { CollectionView, LikedView, PlaylistView } from './components/CollectionViews'
 import ArtistView from './components/ArtistView'
+import { StatsView, DownloadsView, SmartView } from './components/InsightsViews'
 import RightPanel from './components/RightPanel'
 import Player from './components/Player'
 import ContextMenu from './components/ContextMenu'
@@ -25,6 +26,9 @@ function Main() {
     case 'playlist': return <PlaylistView id={view.id} />
     case 'collection': return <CollectionView key={view.id} id={view.id} />
     case 'artist': return <ArtistView key={view.id} id={view.id} />
+    case 'stats': return <StatsView />
+    case 'downloads': return <DownloadsView />
+    case 'smart': return <SmartView key={view.id} id={view.id} />
   }
 }
 

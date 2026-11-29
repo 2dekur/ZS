@@ -1,10 +1,6 @@
-- Nouvel algorithme ZS : mélange plusieurs radios, tient compte de tes likes et des titres que tu passes, évite les doublons et varie les artistes
-- Réglage « Recommandations » : Fidèle à ton style, Équilibré ou Découverte
-- Vraie file d'attente : « Ta file d'attente » passe juste après le titre en cours, séparée de « À suivre depuis… »
-- Cliquer un titre (recherche, accueil) lance un mix ZS autour de lui au lieu de la suite de la liste
-- Pages artiste : titres populaires, albums, singles, artistes similaires, radio de l'artiste
-- Fondu enchaîné réglable (0 à 12 s) et enchaînement sans blanc
-- Paroles synchronisées : la ligne en cours s'allume, clique une ligne pour y aller
-- Import de playlists et albums Spotify, Deezer et YouTube par lien
-- Couleur dynamique selon la pochette, mini-lecteur, icône dans la barre des tâches, Ctrl+K pour rechercher
-- Playlists longues (jusqu'à 1000 titres), mémoire des réglages plus fiable
+- Téléchargements hors ligne : titres, albums, playlists et titres likés, chiffrés, lisibles uniquement dans Zsound
+- ZS Wrapped : tes minutes d'écoute, artistes et titres préférés, ton heure préférée, image à partager
+- Playlists intelligentes : En boucle, Favoris oubliés, Découvertes de la semaine (renouvelées chaque lundi)
+- Minuterie de sommeil (15 à 60 min ou fin du titre, avec fondu) et vitesse de lecture
+- Lancement au démarrage de Windows (dans la zone de notification)
+- Raccourcis globaux : Ctrl+Alt+Espace, Ctrl+Alt+flèches, même en arrière-plan

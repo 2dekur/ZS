@@ -5,6 +5,7 @@ import {
   currentTrackAtom, isPlayingAtom, isBufferingAtom, streamMetaAtom, playTokenAtom, settingsAtom,
   volumeAtom, mutedAtom, repeatAtom, nextAtom, prevAtom, appendContextAtom, pushRecentAtom, showToastAtom,
   contextAtom, upcomingAtom, likedAtom, recentAtom, skipsAtom, recordSkipAtom, navigateAtom,
+  recordPlayAtom, sleepAtom, downloadsAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
 import type { Track } from '../types'
@@ -20,6 +21,34 @@ let mixing: string | null = null
 let handoffSeconds: number | null = null
 let preloadTimer: ReturnType<typeof setTimeout> | undefined
 
+// Seconds actually listened to the current track, logged locally for ZS Wrapped and smart playlists.
+const listened = { track: null as Track | null, secs: 0, last: 0 }
+function commitListen() {
+  if (listened.track && listened.secs >= 1) {
+    store.set(recordPlayAtom, { ...listened.track, at: Date.now(), secs: Math.round(listened.secs) })
+  }
+  listened.track = null
+  listened.secs = 0
+}
+function countListen() {
+  const t = store.get(currentTrackAtom)
+  const now = el().currentTime
+  if (!t || listened.track?.id !== t.id) {
+    commitListen()
+    listened.track = t
+    listened.last = now
+    return
+  }
+  const delta = now - listened.last
+  if (delta > 0 && delta < 1.5) listened.secs += delta
+  listened.last = now
+}
+
+function sleepNow() {
+  store.set(sleepAtom, { at: null, endOfTrack: false })
+  void engine.fadeOutAndPause().then(() => store.set(isPlayingAtom, false))
+}
+
 function playSafe() {
   engine.play().catch((e: DOMException) => {
     if (e.name !== 'AbortError') store.set(isPlayingAtom, false)
@@ -31,7 +60,7 @@ function nextTrack(): Track | undefined {
   return up ?? (store.get(repeatAtom) === 'all' ? store.get(contextAtom).tracks[0] : undefined)
 }
 
-function profile(): Profile {
+export function profile(): Profile {
   const liked = store.get(likedAtom)
   const recent = store.get(recentAtom)
   const skips = store.get(skipsAtom)
@@ -162,6 +191,11 @@ export function seek(seconds: number) {
 }
 
 async function onEnded() {
+  if (store.get(sleepAtom).endOfTrack) {
+    store.set(sleepAtom, { at: null, endOfTrack: false })
+    store.set(isPlayingAtom, false)
+    return
+  }
   if (store.get(repeatAtom) === 'one') {
     el().currentTime = 0
     playSafe()
@@ -177,7 +211,10 @@ async function onEnded() {
 // Arms the next track on the idle deck ~12 s before the end, then crossfades into it.
 function onTime() {
   const e = el()
-  if (!Number.isFinite(e.duration) || !store.get(isPlayingAtom) || store.get(repeatAtom) === 'one') return
+  if (store.get(isPlayingAtom)) countListen()
+  const sleep = store.get(sleepAtom)
+  if (sleep.at && Date.now() >= sleep.at) return sleepNow()
+  if (!Number.isFinite(e.duration) || !store.get(isPlayingAtom) || store.get(repeatAtom) === 'one' || sleep.endOfTrack) return
   const left = e.duration - e.currentTime
   const fade = Math.min(12, Math.max(0, settings().crossfade ?? 0))
   const nxt = nextTrack()
@@ -273,6 +310,7 @@ export function startController() {
   store.sub(settingsAtom, () => {
     const s = settings()
     engine.applySettings(s)
+    engine.setSpeed(s.speed ?? 1)
     if (loadedId && s.quality !== loadedQuality) loadCurrent({ startAt: el().currentTime, fresh: false })
     const t = store.get(currentTrackAtom)
     if (t) tintFromCover(t)
@@ -301,6 +339,24 @@ export function startController() {
     if (cmd === 'toggle') store.set(isPlayingAtom, (p) => !p)
     else if (cmd === 'next') next()
     else if (cmd === 'previous') previous()
+    else if (cmd === 'volup') store.set(volumeAtom, (v) => Math.min(1, v + 0.05))
+    else if (cmd === 'voldown') store.set(volumeAtom, (v) => Math.max(0, v - 0.05))
+  })
+
+  engine.setSpeed(settings().speed ?? 1)
+  window.addEventListener('beforeunload', commitListen)
+
+  // Offline downloads: initial list, then live progress from the main process.
+  window.zsound.downloads().then((list) => {
+    store.set(downloadsAtom, (d) => ({ ...Object.fromEntries(list.map((x) => [x.track.id, { status: 'done' as const }])), ...d }))
+  })
+  window.zsound.onDownloadState(({ id, ...s }) => {
+    store.set(downloadsAtom, (d) => {
+      const next = { ...d }
+      if (s.status === 'removed') delete next[id]
+      else next[id] = s
+      return next
+    })
   })
   window.addEventListener('keydown', onKey)
 

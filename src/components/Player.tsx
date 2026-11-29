@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import {
   Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Volume2, Volume1, VolumeX,
-  ListMusic, MicVocal, LoaderCircle, Sparkles, PictureInPicture2,
+  ListMusic, MicVocal, LoaderCircle, Sparkles, PictureInPicture2, Moon,
 } from 'lucide-react'
 import {
   currentTrackAtom, isPlayingAtom, isBufferingAtom, volumeAtom, mutedAtom, shuffleAtom, repeatAtom,
   toggleShuffleAtom, cycleRepeatAtom, likedIdsAtom, toggleLikeAtom, panelAtom, streamMetaAtom, navigateAtom,
+  sleepAtom, settingsAtom, showToastAtom,
 } from '../store/player'
 import { events, current } from '../audio/engine'
 import { next, previous, seek } from '../audio/controller'
@@ -62,6 +63,59 @@ function Seekbar() {
         <div className="absolute w-3 h-3 rounded-full bg-[#eef2fb] opacity-0 group-hover:opacity-100 -translate-x-1/2 shadow" style={{ left: `${pct * 100}%` }} />
       </div>
       <span className="text-[11px] text-zs-muted w-10 tabular-nums">{formatTime(duration)}</span>
+    </div>
+  )
+}
+
+// Sleep timer + playback speed in one small popover.
+function SleepMenu() {
+  const [open, setOpen] = useState(false)
+  const [sleep, setSleep] = useAtom(sleepAtom)
+  const setSettings = useSetAtom(settingsAtom)
+  const speed = useAtomValue(settingsAtom).speed ?? 1
+  const toast = useSetAtom(showToastAtom)
+  const ref = useRef<HTMLDivElement>(null)
+  const t = useT()
+  const active = sleep.at !== null || sleep.endOfTrack
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [open])
+
+  const pick = (min: number | 'track' | null) => {
+    setSleep(min === null ? { at: null, endOfTrack: false } : min === 'track' ? { at: null, endOfTrack: true } : { at: Date.now() + min * 60_000, endOfTrack: false })
+    if (min !== null) toast(min === 'track' ? t('sl.setTrack') : t('sl.set', { n: min }))
+    setOpen(false)
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <IconBtn title={t('sl.title')} active={active || speed !== 1} onClick={() => setOpen(!open)} className="w-8 h-8">
+        <Moon className="w-4 h-4" />
+      </IconBtn>
+      {open && (
+        <div className="ctx-menu absolute bottom-11 right-0 w-56 p-1.5 rounded-2xl pop-in z-50">
+          <div className="px-3 pt-1.5 pb-1 text-[11px] font-semibold text-zs-muted uppercase tracking-widest">{t('sl.title')}</div>
+          {([null, 15, 30, 45, 60, 'track'] as const).map((m) => {
+            const on = m === null ? !active : m === 'track' ? sleep.endOfTrack : false
+            return (
+              <button key={String(m)} type="button" onClick={() => pick(m)} className={`group w-full text-left px-3 py-1.5 rounded-lg text-sm hover:bg-white/[0.07] ${on ? 'text-zs-accent-light' : 'text-zs-text'}`}>
+                <span className="hl">{m === null ? t('sl.off') : m === 'track' ? t('sl.track') : t('sl.min', { n: m })}</span>
+              </button>
+            )
+          })}
+          <div className="h-px bg-white/10 my-1" />
+          <div className="px-3 pt-1 pb-1 text-[11px] font-semibold text-zs-muted uppercase tracking-widest">{t('sp.title')}</div>
+          <div className="flex gap-1 px-2 pb-1.5">
+            {[0.75, 1, 1.25, 1.5].map((r) => (
+              <button key={r} type="button" onClick={() => setSettings((s) => ({ ...s, speed: r }))} className={`chip flex-1 ${speed === r ? 'on' : ''}`}>{r}×</button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -158,6 +212,7 @@ export default function Player() {
         <IconBtn title={t('player.lyrics')} active={panel === 'lyrics'} onClick={() => setPanel(panel === 'lyrics' ? 'none' : 'lyrics')} className="w-8 h-8">
           <MicVocal className="w-4 h-4" />
         </IconBtn>
+        <SleepMenu />
         <IconBtn title={t('player.mini')} onClick={() => window.zsound.toggleMini()} className="w-8 h-8">
           <PictureInPicture2 className="w-4 h-4" />
         </IconBtn>

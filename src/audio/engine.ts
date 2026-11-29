@@ -138,6 +138,7 @@ function prepareDeck(d: Deck, videoId: string, quality: string, startAt: number)
   d.quality = quality
   if (ctx) d.level.gain.value = levelOf(videoId)
   d.el.src = `zsa://stream/${videoId}?q=${quality}`
+  d.el.playbackRate = d.el.defaultPlaybackRate
   if (startAt > 0) d.el.addEventListener('loadedmetadata', () => { d.el.currentTime = startAt }, { once: true })
 }
 
@@ -228,6 +229,27 @@ export function pause() {
   for (const el of els) el.pause()
   clearTimeout(idleTimer)
   idleTimer = setTimeout(() => { if (current().paused) void ctx?.suspend() }, 15_000)
+}
+
+// Playback speed on both decks; the browser keeps the pitch natural.
+export function setSpeed(rate: number) {
+  for (const el of els) {
+    el.defaultPlaybackRate = rate
+    el.playbackRate = rate
+  }
+}
+
+/** Sleep timer: fades the music out over `seconds`, then pauses. */
+export async function fadeOutAndPause(seconds = 6) {
+  if (!ctx) return pause()
+  const fade = decks[active].fade.gain
+  fade.cancelScheduledValues(ctx.currentTime)
+  fade.setValueAtTime(fade.value, ctx.currentTime)
+  fade.linearRampToValueAtTime(0, ctx.currentTime + seconds)
+  await new Promise((r) => setTimeout(r, seconds * 1000))
+  pause()
+  fade.cancelScheduledValues(ctx.currentTime)
+  fade.setValueAtTime(1, ctx.currentTime)
 }
 
 export function setVolume(volume: number, muted: boolean) {

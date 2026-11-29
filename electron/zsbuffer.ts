@@ -101,7 +101,7 @@ function want(key: string, f: AudioFormat, bytes: number) {
 export const warm = (key: string, f: AudioFormat) => want(key, f, HEAD_BYTES)
 export const fill = (key: string, f: AudioFormat) => want(key, f, Number.MAX_SAFE_INTEGER)
 
-function parseRange(header: string | null, size: number): [number, number] {
+export function parseRange(header: string | null, size: number): [number, number] {
   const m = header?.match(/bytes=(\d*)-(\d*)/)
   if (!m) return [0, size - 1]
   if (!m[1]) return [Math.max(0, size - Number(m[2])), size - 1]

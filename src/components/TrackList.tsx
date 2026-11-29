@@ -1,7 +1,7 @@
 import { useAtomValue, useSetAtom } from 'jotai'
-import { Heart, Ellipsis, Play, AudioLines } from 'lucide-react'
+import { Heart, Ellipsis, Play, AudioLines, CircleArrowDown } from 'lucide-react'
 import {
-  playContextAtom, currentTrackAtom, isPlayingAtom, likedIdsAtom, toggleLikeAtom, navigateAtom,
+  playContextAtom, currentTrackAtom, isPlayingAtom, likedIdsAtom, toggleLikeAtom, navigateAtom, downloadsAtom,
 } from '../store/player'
 import { Cover, formatTime, useOpenMenu, ArtistLink } from './ui'
 import { useT } from '../i18n'
@@ -25,6 +25,7 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
   const toggleLike = useSetAtom(toggleLikeAtom)
   const navigate = useSetAtom(navigateAtom)
   const openMenu = useOpenMenu()
+  const downloads = useAtomValue(downloadsAtom)
   const t = useT()
   const cols = showAlbum ? 'grid-cols-[2rem_minmax(0,5fr)_minmax(0,3fr)_2rem_3rem_2rem]' : 'grid-cols-[2rem_minmax(0,1fr)_2rem_3rem_2rem]'
 
@@ -69,7 +70,11 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
             >
               <Heart className="w-4 h-4" fill={liked ? 'currentColor' : 'none'} />
             </button>
-            <div className="text-xs text-zs-muted tabular-nums text-right">{tr.duration ? formatTime(tr.duration) : ''}</div>
+            <div className="text-xs text-zs-muted tabular-nums text-right flex items-center justify-end gap-1.5">
+              {downloads[tr.id]?.status === 'done' && <CircleArrowDown className="w-3.5 h-3.5 text-zs-accent-light" aria-label={t('dl.done')} />}
+              {downloads[tr.id]?.status === 'downloading' && <span className="text-[10px] text-zs-accent-light">{downloads[tr.id].progress ?? 0}%</span>}
+              {tr.duration ? formatTime(tr.duration) : ''}
+            </div>
             <button
               type="button"
               title={t('menu.more')}

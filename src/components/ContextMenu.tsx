@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { ListStart, ListEnd, Radio, Heart, ListPlus, Disc3, Trash, Plus, ChevronLeft, UserRound } from 'lucide-react'
+import { ListStart, ListEnd, Radio, Heart, ListPlus, Disc3, Trash, Plus, ChevronLeft, UserRound, CircleArrowDown } from 'lucide-react'
 import {
   contextMenuAtom, playNextAtom, addToQueueAtom, likedIdsAtom, toggleLikeAtom, playlistsAtom,
   addToPlaylistAtom, createPlaylistAtom, removeFromPlaylistAtom, navigateAtom, playMixAtom, showToastAtom,
+  downloadsAtom, settingsAtom,
 } from '../store/player'
 import { useT } from '../i18n'
 
@@ -32,6 +33,8 @@ export default function ContextMenu() {
   const navigate = useSetAtom(navigateAtom)
   const playMix = useSetAtom(playMixAtom)
   const toast = useSetAtom(showToastAtom)
+  const downloads = useAtomValue(downloadsAtom)
+  const quality = useAtomValue(settingsAtom).quality
   const t = useT()
 
   useEffect(() => {
@@ -102,6 +105,9 @@ export default function ContextMenu() {
           <div className="h-px bg-white/10 my-1" />
           <Item icon={<Heart className="w-4 h-4" fill={liked ? 'currentColor' : 'none'} />} label={t(liked ? 'menu.unlike' : 'menu.like')} onClick={done(() => toggleLike(track))} />
           <Item icon={<ListPlus className="w-4 h-4" />} label={t('menu.addPlaylist')} onClick={() => setPickPlaylist(true)} />
+          {downloads[track.id]?.status === 'done'
+            ? <Item icon={<Trash className="w-4 h-4" />} label={t('dl.remove')} onClick={done(() => window.zsound.removeDownload(track.id))} />
+            : <Item icon={<CircleArrowDown className="w-4 h-4" />} label={t('dl.download')} onClick={done(() => window.zsound.download([track], quality))} />}
           {playlistId && index != null && (
             <Item icon={<Trash className="w-4 h-4" />} label={t('menu.removePlaylist')} onClick={done(() => removeFromPlaylist({ id: playlistId, index }))} />
           )}
