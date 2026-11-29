@@ -7,6 +7,7 @@ import { startController } from './audio/controller'
 import { startReleaseWatch } from './audio/releases'
 import { appInfoAtom, updateStateAtom } from './store/player'
 import { langAtom } from './i18n'
+import '@fontsource-variable/inter/opsz.css'
 import './styles/global.css'
 
 const store = getDefaultStore()

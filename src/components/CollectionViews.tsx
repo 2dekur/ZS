@@ -89,10 +89,10 @@ export function CollectionView({ id }: { id: string }) {
     return () => { live = false }
   }, [id])
 
-  if (failed) return <p className="p-6 text-sm text-zs-muted">{t('col.loadFail')}</p>
+  if (failed) return <p className="view-pad text-sm text-zs-muted">{t('col.loadFail')}</p>
   if (!page) {
     return (
-      <div className="p-6 space-y-4">
+      <div className="view-pad space-y-4">
         <div className="flex items-end gap-6"><Skeleton className="w-48 h-48" /><Skeleton className="h-12 w-80" /></div>
         {Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}
       </div>
@@ -100,7 +100,7 @@ export function CollectionView({ id }: { id: string }) {
   }
   const isAlbum = id.startsWith('MPRE')
   return (
-    <div className="p-6 view-in">
+    <div className="view-pad view-in">
       <Header
         cover={
           <div className="w-48 h-48 flex-shrink-0 overflow-hidden rounded-2xl shadow-2xl">
@@ -131,7 +131,7 @@ export function LikedView() {
   const liked = useAtomValue(likedAtom)
   const t = useT()
   return (
-    <div className="p-6 view-in">
+    <div className="view-pad view-in">
       <Header
         cover={
           <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0 border border-white/10" style={{ background: 'linear-gradient(135deg, #1c3fb8, #2a5bf0 55%, #0d1d55)' }}>
@@ -160,7 +160,7 @@ export function PlaylistView({ id }: { id: string }) {
   const [editing, setEditing] = useState(false)
   const t = useT()
 
-  if (!playlist) return <p className="p-6 text-sm text-zs-muted">{t('col.deleted')}</p>
+  if (!playlist) return <p className="view-pad text-sm text-zs-muted">{t('col.deleted')}</p>
 
   const title = editing ? (
     <input
@@ -178,7 +178,7 @@ export function PlaylistView({ id }: { id: string }) {
   )
 
   return (
-    <div className="p-6 view-in">
+    <div className="view-pad view-in">
       <Header cover={<Cover src={playlist.tracks[0]?.thumbnail} size={544} className="w-48 h-48 shadow-2xl" rounded="rounded-2xl" />} kind={t('col.playlist')} title={title} name={playlist.name} subtitle="" tracks={playlist.tracks}>
         <IconBtn
           title={t('col.delete')}

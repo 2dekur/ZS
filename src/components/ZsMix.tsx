@@ -76,7 +76,7 @@ function ZsMixCard({ seed, n }: { seed: Track; n: number }) {
   }
   return (
     <div
-      className="card lift group w-40 flex-shrink-0 p-2.5 rounded-2xl cursor-pointer"
+      className="card lift group w-44 flex-shrink-0 p-3 cursor-pointer"
       onClick={() => navigate({ kind: 'zsmix', n })}
       onMouseEnter={() => { getMix(seed); window.zsound.prefetch(seed.id) }}
     >
@@ -114,10 +114,10 @@ export function ZsMixView({ n }: { n: number }) {
     return () => { live = false }
   }, [seed?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!seed) return <p className="p-6 text-sm text-zs-muted">{t('smart.empty')}</p>
+  if (!seed) return <p className="view-pad text-sm text-zs-muted">{t('smart.empty')}</p>
   const name = `ZS Mix ${n}`
   return (
-    <div className="p-6 view-in">
+    <div className="view-pad view-in">
       <Header
         cover={<ZsMixCover seed={seed} n={n} big className="w-48 h-48 shadow-2xl" rounded="rounded-2xl" />}
         kind={t('zs.kind')}

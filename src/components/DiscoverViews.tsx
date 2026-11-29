@@ -74,7 +74,7 @@ export function MoodView({ params, title }: { params: string; title: string }) {
   }, [params])
 
   return (
-    <div className="p-6 space-y-8 view-in">
+    <div className="view-pad space-y-10 view-in">
       <h1 className="text-5xl font-semibold text-zs-text">{title}</h1>
       {failed && <p className="text-sm text-zs-muted">{t('col.loadFail')}</p>}
       {!shelves && !failed && <div className="flex gap-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="w-40 h-52 flex-shrink-0" />)}</div>}
@@ -109,7 +109,7 @@ export function HistoryView() {
   }, [plays, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="p-6 space-y-8 view-in">
+    <div className="view-pad space-y-10 view-in">
       <div className="flex items-end gap-6">
         <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0 border border-white/10" style={{ background: 'linear-gradient(135deg, #2d3f8f, #0d1d55)' }}>
           <History className="w-16 h-16 text-white" />
@@ -148,7 +148,7 @@ export function ReleasesView() {
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="p-6 space-y-8 view-in">
+    <div className="view-pad space-y-10 view-in">
       <div className="flex items-end gap-6">
         <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0 border border-white/10" style={{ background: 'linear-gradient(135deg, #2a5bf0, #0f2a7a)' }}>
           <Bell className="w-16 h-16 text-white" />

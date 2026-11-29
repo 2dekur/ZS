@@ -13,6 +13,7 @@ import { events, current } from '../audio/engine'
 import { next, previous, seek } from '../audio/controller'
 import { Cover, IconBtn, formatTime, useOpenMenu, ArtistLink } from './ui'
 import { useT } from '../i18n'
+import { useLiquidGlass } from './glass'
 
 export function Seekbar() {
   const [time, setTime] = useState(current().currentTime)
@@ -149,6 +150,8 @@ export default function Player() {
   const [panel, setPanel] = useAtom(panelAtom)
   const navigate = useSetAtom(navigateAtom)
   const setNowPlaying = useSetAtom(nowPlayingOpenAtom)
+  const barRef = useRef<HTMLDivElement>(null)
+  useLiquidGlass(barRef)
   const openMenu = useOpenMenu()
   const t = useT()
 
@@ -157,7 +160,7 @@ export default function Player() {
   const liked = track ? likedIds.has(track.id) : false
 
   return (
-    <div className="player-bar mx-2 mb-2 h-[84px] flex-shrink-0 grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center px-3 gap-4">
+    <div ref={barRef} className="player-bar lg absolute left-3 right-3 bottom-3 z-30 h-[78px] grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center pl-3 pr-5 gap-6">
       <div className="flex items-center gap-3 min-w-0">
         {track && (
           <>

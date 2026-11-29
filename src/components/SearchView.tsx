@@ -95,7 +95,7 @@ export default function SearchView() {
   const topItem = all?.top && /^(UC|MPRE)/.test(all.top.id) ? all.top : null
 
   return (
-    <div className="p-6 view-in">
+    <div className="view-pad view-in">
       <div className="relative max-w-xl mb-6 z-20">
         <div className="search-box flex items-center gap-3 px-4 h-12 rounded-full">
           {busy ? <LoaderCircle className="w-5 h-5 text-zs-muted animate-spin" /> : <Search className="w-5 h-5 text-zs-muted" />}

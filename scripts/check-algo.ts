@@ -124,6 +124,23 @@ assert.deepEqual(zsMixSeeds(log, [t('lk', 'Liked', 'Oria'), t('lk2', 'Liked 2', 
   assert.equal(added, 2)
   assert.throws(() => mergeBackup(cur, '{"app":"other","data":{}}'))
 }
+{
+  // ZS AI: Whisper segments -> clean synced lines (no credits, no loops, sorted).
+  const { toLyricLines } = await import('../src/audio/zsai.ts')
+  const lines = toLyricLines([
+    { timestamp: [12.4, 15], text: '  Je crois que j’ai une maladie ' },
+    { timestamp: [3, 6], text: 'Intro' },
+    { timestamp: [15, 18], text: 'Maladie' },
+    { timestamp: [18, 20], text: 'Maladie' },
+    { timestamp: [20, 22], text: 'Maladie' },
+    { timestamp: [22, 24], text: '♪♪' },
+    { timestamp: [170, 180], text: 'Sous-titrage ST\' 501' },
+    { timestamp: [181, 183], text: 'www.dh.de' },
+    { timestamp: [184, 186], text: 'Untertitel im Auftrag des ZDF, 2021' },
+    { timestamp: [null as any, null], text: 'no time' },
+  ])
+  assert.deepEqual(lines.map((l) => [l.time, l.text]), [[3, 'Intro'], [12.4, 'Je crois que j’ai une maladie'], [15, 'Maladie'], [18, 'Maladie']])
+}
 assert.equal(isoWeek(Date.UTC(2026, 10, 26)), '2026-W48')
 assert.equal(isoWeek(Date.UTC(2027, 0, 1)), '2026-W53')
 

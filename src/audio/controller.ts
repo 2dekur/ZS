@@ -135,7 +135,19 @@ function tintFromCover(t: Track) {
   })
 }
 
+// Audio graph setup waits until after the first paint (startup); anything that plays sets it up first.
+let warmed = false
+function warmEngine() {
+  if (warmed) return
+  warmed = true
+  engine.applySettings(settings())
+  engine.prepare()
+  engine.setVolume(store.get(volumeAtom), store.get(mutedAtom))
+  engine.setSpeed(settings().speed ?? 1)
+}
+
 function loadCurrent({ startAt = 0, fresh = true } = {}) {
+  warmEngine()
   const t = store.get(currentTrackAtom)
   const handoff = handoffSeconds
   handoffSeconds = null
@@ -149,8 +161,8 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
   loadedId = t.id
   loadedQuality = quality
   store.set(streamMetaAtom, null)
-  if (handoff !== null && engine.armedId() === t.id && store.get(isPlayingAtom)) {
-    engine.handoff(handoff).catch(() => { engine.load(t.id, quality); playSafe() })
+  if (handoff !== null && engine.has(t.id) && store.get(isPlayingAtom)) {
+    engine.handoff(handoff, t.id).catch(() => { engine.load(t.id, quality); playSafe() })
   } else {
     store.set(isBufferingAtom, true)
     engine.load(t.id, quality, startAt)
@@ -173,7 +185,11 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
 }
 
 export function previous() {
-  if (el().currentTime > 3 || !store.set(prevAtom)) el().currentTime = 0
+  if (el().currentTime > 3) { el().currentTime = 0; return }
+  handoffSeconds = 0 // instant when the previous track is still loaded on a deck
+  const went = store.set(prevAtom)
+  handoffSeconds = null
+  if (!went) el().currentTime = 0
 }
 
 export function next() {
@@ -208,7 +224,7 @@ async function onEnded() {
   store.set(isPlayingAtom, false)
 }
 
-// Arms the next track on the idle deck ~12 s before the end, then crossfades into it.
+// Arms the next track on a free deck 2 s into the song (skip = instant switch), then crossfades into it at the end.
 function onTime() {
   const e = el()
   if (store.get(isPlayingAtom)) countListen()
@@ -218,13 +234,14 @@ function onTime() {
   const left = e.duration - e.currentTime
   const fade = Math.min(12, Math.max(0, settings().crossfade ?? 0))
   const nxt = nextTrack()
-  if (!nxt || left > fade + 12) return
-  if (engine.armedId() !== nxt.id) {
+  if (!nxt || (e.currentTime < 2 && left > fade + 12)) return
+  if (!engine.has(nxt.id)) {
     const quality = settings().quality
     engine.arm(nxt.id, quality)
     window.zsound.streamInfo(nxt.id, quality).then((m) => engine.setStreamMeta(nxt.id, m))
     return
   }
+  if (left > fade + 12) return
   if (fade > 0 && left <= fade && handoffSeconds === null && e.duration > fade * 2) {
     handoffSeconds = fade
     if (!store.set(nextAtom)) handoffSeconds = null
@@ -295,9 +312,6 @@ export function startController() {
   started = true
   migrateLegacyQueue()
 
-  engine.applySettings(settings())
-  engine.prepare()
-  engine.setVolume(store.get(volumeAtom), store.get(mutedAtom))
   window.zsound.setLang(store.get(langAtom))
   store.sub(langAtom, () => window.zsound.setLang(store.get(langAtom)))
 
@@ -344,7 +358,6 @@ export function startController() {
     else if (cmd === 'voldown') store.set(volumeAtom, (v) => Math.max(0, v - 0.05))
   })
 
-  engine.setSpeed(settings().speed ?? 1)
   window.addEventListener('beforeunload', commitListen)
 
   // Offline downloads: initial list, then live progress from the main process.
@@ -361,6 +374,9 @@ export function startController() {
   })
   window.addEventListener('keydown', onKey)
 
-  // Restore last session paused, already buffering so play is instant.
-  if (store.get(currentTrackAtom)) loadCurrent({ fresh: false })
+  // After the first paint: build the audio graph and restore last session paused, already buffering so play is instant.
+  requestIdleCallback(() => {
+    warmEngine()
+    if (store.get(currentTrackAtom) && !loadedId) loadCurrent({ fresh: false })
+  }, { timeout: 400 })
 }

@@ -1,14 +1,13 @@
 import { app, BrowserWindow, ipcMain, shell, nativeTheme, protocol, net, Tray, Menu, nativeImage, globalShortcut, clipboard, dialog } from 'electron'
 import path from 'path'
 import fs from 'fs'
-import { autoUpdater } from 'electron-updater'
 import * as ytm from './ytmusic'
 import { resolve, initEngine } from './zsengine'
 import { pick, describe, type Quality } from './zsquality'
 import * as zsbuf from './zsbuffer'
 import { initState, getItem, setItem, flushState, savedSettings } from './state'
 import { importLink } from './importer'
-import { syncedLyrics } from './lrclib'
+import * as zslyrics from './zslyrics'
 import { setActivity, discordAvailable, type Playing } from './discord'
 import * as offline from './offline'
 import type { Track } from './ytmusic'
@@ -69,6 +68,11 @@ function showMain() {
   mainWindow.focus()
 }
 
+// electron-updater is big: load it only when the updater is actually used (keeps it off the startup path).
+type Updater = typeof import('electron-updater').autoUpdater
+let updater: Promise<Updater> | null = null
+const loadUpdater = () => (updater ??= import('electron-updater').then((m) => { setupUpdater(m.autoUpdater); return m.autoUpdater }))
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -79,10 +83,10 @@ function createWindow() {
     backgroundColor: '#05070d',
     icon: iconPath(),
     webPreferences,
-    show: false,
+    // Shown right away on the dark background (the splash paints next): no wait for the first frame.
+    // Launched at Windows startup (--hidden): stays in the tray until the user opens Zsound.
+    show: !process.argv.includes('--hidden'),
   })
-  // Launched at Windows startup: stay in the tray until the user opens Zsound.
-  mainWindow.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) mainWindow?.show() })
   // Closing hides to the tray (music keeps playing) unless turned off in Settings.
   mainWindow.on('close', (e) => {
     if (quitting || savedSettings().closeToTray === false) return
@@ -219,7 +223,7 @@ function sendUpdate(state: object) {
   mainWindow?.webContents.send('update:state', state)
 }
 
-function setupUpdater() {
+function setupUpdater(autoUpdater: Updater) {
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = true
   autoUpdater.on('checking-for-update', () => sendUpdate({ status: 'checking' }))
@@ -233,7 +237,6 @@ function setupUpdater() {
     if (/No published versions|latest\.yml|404/i.test(message)) sendUpdate({ status: 'latest' })
     else sendUpdate({ status: 'error', message })
   })
-  setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 4000)
 }
 
 initState(app.getPath('userData'))
@@ -242,13 +245,15 @@ app.whenReady().then(() => {
   lang = app.getLocale().startsWith('fr') ? 'fr' : 'en'
   ytm.setLocale(app.getLocale().split('-')[0] || 'en', app.getLocaleCountryCode() || 'US')
   protocol.handle('zsa', (req) => handleAudio(req).catch((e) => new Response(String(e.message), { status: 500 })))
+  // Window first: the renderer boots in its own process while the rest initialises here.
+  createWindow()
   const resources = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources')
   initEngine({ userData: app.getPath('userData'), bundledYtdlp: path.join(resources, 'bin', 'ytdlp', 'yt-dlp.exe') })
   offline.initOffline(app.getPath('userData'), (s) => mainWindow?.webContents.send('offline:state', s))
-  createWindow()
+  zslyrics.initLyrics(app.getPath('userData'))
   createTray()
   setGlobalKeys(savedSettings().globalKeys !== false)
-  if (app.isPackaged) setupUpdater()
+  if (app.isPackaged) setTimeout(() => loadUpdater().then((u) => u.checkForUpdates()).catch(() => {}), 4000)
 })
 
 // Media controls from anywhere in Windows, even when Zsound is in the background.
@@ -306,9 +311,9 @@ ipcMain.on('app:lang', (_e, l) => {
   ytm.setLocale(l, ytm.locale().gl)
   updateTray()
 })
-ipcMain.handle('update:check', () => (app.isPackaged ? autoUpdater.checkForUpdates().then(() => true).catch(() => false) : false))
-ipcMain.handle('update:download', () => autoUpdater.downloadUpdate().then(() => true).catch(() => false))
-ipcMain.on('update:install', () => { quitting = true; flushState(); autoUpdater.quitAndInstall(false, true) })
+ipcMain.handle('update:check', () => (app.isPackaged ? loadUpdater().then((u) => u.checkForUpdates()).then(() => true).catch(() => false) : false))
+ipcMain.handle('update:download', () => loadUpdater().then((u) => u.downloadUpdate()).then(() => true).catch(() => false))
+ipcMain.on('update:install', () => { quitting = true; flushState(); loadUpdater().then((u) => u.quitAndInstall(false, true)) })
 
 // Now playing: renderer → tray, mini player, Discord. Commands: tray / mini player → renderer.
 ipcMain.on('np:update', (_e, np) => {
@@ -343,8 +348,10 @@ ipcMain.handle('discord:available', () => discordAvailable())
 ipcMain.handle('ytm:search', (_e, q) => ytm.search(str(q)))
 ipcMain.handle('ytm:suggestions', (_e, q) => ytm.suggestions(str(q)).catch(() => []))
 ipcMain.handle('ytm:radio', (_e, id, playlistId) => ytm.radio(asId(id), /^[\w-]{2,80}$/.test(playlistId ?? '') ? playlistId : undefined))
-ipcMain.handle('ytm:lyrics', (_e, id) => ytm.lyrics(asId(id)).catch(() => null))
-ipcMain.handle('ytm:synced', (_e, id, t) => syncedLyrics(asId(id), { title: str(t?.title), artist: str(t?.artist), duration: Number(t?.duration) || 0 }))
+// ZS Lyrics: real lyrics, then saved ZS AI transcriptions; translation under each line.
+ipcMain.handle('lyrics:get', (_e, id, t) => zslyrics.getLyrics(asId(id), { title: str(t?.title), artist: str(t?.artist), duration: Number(t?.duration) || 0 }))
+ipcMain.handle('lyrics:saveAi', (_e, id, lines) => zslyrics.saveAi(asId(id), lines))
+ipcMain.handle('lyrics:translate', (_e, lines, to) => zslyrics.translate(lines, to))
 ipcMain.handle('ytm:home', () => ytm.home())
 ipcMain.handle('ytm:searchAll', (_e, q) => ytm.searchAll(str(q)))
 ipcMain.handle('ytm:searchKind', (_e, q, kind) => ytm.searchKind(str(q), kind))

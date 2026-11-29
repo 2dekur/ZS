@@ -5,12 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; media-src 'self' zsa:; connect-src 'self' zsa: ws:; font-src 'self'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; media-src 'self' zsa:; connect-src 'self' zsa: ws: https://huggingface.co https://*.huggingface.co https://*.hf.co; font-src 'self'"
     />
     <title>Zsound</title>
+    <style>
+      /* Painted before any script runs: the window shows instantly, React replaces it. */
+      html, body { margin: 0; height: 100%; background: #05070d; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(1100px 620px at 8% -12%, rgba(42, 91, 240, 0.16), transparent 62%), #05070d; }
+      #boot b { font: 700 34px/1 'Inter Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; letter-spacing: -0.04em; background: linear-gradient(135deg, #b4c8ff, #3d6dff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot"><b>Zsound</b></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -43,6 +43,15 @@ const IOS_PRODUCER: Client = {
     osName: 'iPhone', osVersion: '18.3.2.22D82',
   },
 }
+// Backup when visionOS refuses a video: same direct Opus links, no PO token, no JS player.
+const ANDROID_VR: Client = {
+  id: 28,
+  client: {
+    clientName: 'ANDROID_VR', clientVersion: '1.65.10', deviceMake: 'Oculus', deviceModel: 'Quest 3', androidSdkVersion: 32,
+    userAgent: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+    osName: 'Android', osVersion: '12L',
+  },
+}
 const ua = (c: Client) => String(c.client.userAgent)
 
 async function player(c: Client, videoId: string, visitorData?: string | null): Promise<any> {
@@ -108,7 +117,11 @@ async function resolveFresh(videoId: string): Promise<Resolved | null> {
     visitor = await refreshVisitor().catch(() => null)
     vj = await player(VISIONOS, videoId, visitor).catch(() => null)
   }
-  const visF = playable(vj) ? parseFormats(vj, ua(VISIONOS)) : []
+  let visF = playable(vj) ? parseFormats(vj, ua(VISIONOS)) : []
+  if (!visF.length) {
+    const vr = await player(ANDROID_VR, videoId, visitor).catch(() => null)
+    if (playable(vr)) visF = parseFormats(vr, ua(ANDROID_VR))
+  }
   const iosF = playable(ij) ? parseFormats(ij, ua(IOS_PRODUCER)) : []
   const formats = [...visF, ...iosF.filter((f) => !visF.some((v) => v.itag === f.itag))]
   const loudnessDb = num(ij?.playerConfig?.audioConfig?.loudnessDb) ?? num(vj?.playerConfig?.audioConfig?.loudnessDb)

@@ -1,15 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { X } from 'lucide-react'
 import {
   panelAtom, contextAtom, userQueueAtom, currentTrackAtom, jumpQueueAtom, jumpContextAtom, removeQueuedAtom,
   removeUpcomingAtom, clearQueueAtom, clearUpcomingAtom, settingsAtom, moveQueuedAtom, moveUpcomingAtom,
 } from '../store/player'
-import { events, current as currentEl } from '../audio/engine'
-import { seek } from '../audio/controller'
 import { Cover, IconBtn, ArtistLink, useOpenMenu, dragProps, useReorder } from './ui'
 import { useT } from '../i18n'
-import type { LyricLine, Track } from '../types'
+import { LyricsView, TranslateMenu } from './Lyrics'
+import type { Track } from '../types'
 
 function QueueRow({ track, onPlay, onRemove, drag }: { track: Track; onPlay: () => void; onRemove: () => void; drag?: React.HTMLAttributes<HTMLDivElement> & { over?: boolean } }) {
   const openMenu = useOpenMenu()
@@ -120,76 +118,6 @@ function QueuePanel() {
   )
 }
 
-function SyncedLyrics({ lines, big }: { lines: LyricLine[]; big?: boolean }) {
-  const [active, setActive] = useState(-1)
-  const box = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const onTime = () => {
-      const now = currentEl().currentTime + 0.25
-      let i = lines.findIndex((l) => l.time > now) - 1
-      if (i === -2) i = lines.length - 1
-      setActive(i)
-    }
-    onTime()
-    events.addEventListener('timeupdate', onTime)
-    return () => events.removeEventListener('timeupdate', onTime)
-  }, [lines])
-
-  // Scroll only when the line leaves the middle band: one smooth scroll every few lines instead of every line (CPU).
-  useEffect(() => {
-    const line = box.current?.querySelector<HTMLElement>(`[data-line="${active}"]`)
-    const pane = box.current?.parentElement
-    if (!line || !pane) return
-    const view = pane.getBoundingClientRect()
-    const at = (line.getBoundingClientRect().top - view.top) / view.height
-    if (at < 0.25 || at > 0.6) line.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [active])
-
-  return (
-    <div ref={box} className="flex flex-col gap-3 py-[30vh]">
-      {lines.map((l, i) => (
-        <button
-          key={`${l.time}-${i}`}
-          type="button"
-          data-line={i}
-          onClick={() => seek(l.time)}
-          className={`text-left ${big ? 'text-[34px] leading-tight' : 'text-[19px] leading-snug'} font-semibold ${
-            i === active ? 'text-zs-accent-light' : i < active ? 'text-zs-text/40 hover:text-zs-text/70' : 'text-zs-text/60 hover:text-zs-text'
-          }`}
-        >
-          {l.text || '♪'}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-export function LyricsPanel({ big }: { big?: boolean }) {
-  const track = useAtomValue(currentTrackAtom)
-  const [state, setState] = useState<{ id: string; synced: LyricLine[] | null; text: string | null } | null>(null)
-  const t = useT()
-
-  useEffect(() => {
-    if (!track) return
-    let live = true
-    setState(null)
-    window.zsound.syncedLyrics(track.id, { title: track.title, artist: track.artist, duration: track.duration })
-      .then(async (synced) => {
-        const text = synced ? null : await window.zsound.lyrics(track.id)
-        if (live) setState({ id: track.id, synced, text })
-      })
-      .catch(() => { if (live) setState({ id: track.id, synced: null, text: null }) })
-    return () => { live = false }
-  }, [track?.id])
-
-  if (!track) return <p className="text-sm text-zs-muted">{t('lyrics.idle')}</p>
-  if (!state) return <p className="text-sm text-zs-muted animate-pulse">{t('lyrics.loading')}</p>
-  if (state.synced) return <SyncedLyrics lines={state.synced} big={big} />
-  if (!state.text) return <p className="text-sm text-zs-muted">{t('lyrics.none')}</p>
-  return <p className={`whitespace-pre-wrap text-zs-text select-text fade-in ${big ? 'text-[22px] leading-10 py-[20vh]' : 'text-[16px] leading-8'}`}>{state.text}</p>
-}
-
 export default function RightPanel() {
   const [panel, setPanel] = useAtom(panelAtom)
   const t = useT()
@@ -198,12 +126,13 @@ export default function RightPanel() {
     <aside className="panel w-80 flex-shrink-0 flex flex-col overflow-hidden slide-in">
       <div className="flex items-center justify-between px-4 h-12 flex-shrink-0">
         <h2 className="text-sm font-semibold text-zs-text">{t(panel === 'queue' ? 'player.queue' : 'player.lyrics')}</h2>
+        {panel === 'lyrics' && <TranslateMenu className="ml-auto mr-2" />}
         <IconBtn title={t('panel.close')} onClick={() => setPanel('none')} className="w-7 h-7">
           <X className="w-4 h-4" />
         </IconBtn>
       </div>
-      <div className="flex-1 overflow-y-auto scrollbar-thin px-3 pb-4">
-        {panel === 'queue' ? <QueuePanel /> : <LyricsPanel />}
+      <div className="flex-1 overflow-y-auto scrollbar-thin px-3 pb-[var(--dock)]">
+        {panel === 'queue' ? <QueuePanel /> : <LyricsView />}
       </div>
     </aside>
   )

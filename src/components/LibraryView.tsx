@@ -84,7 +84,7 @@ export default function LibraryView() {
   const t = useT()
 
   return (
-    <div className="p-6 view-in">
+    <div className="view-pad view-in">
       <h1 className="text-4xl font-semibold text-zs-text mb-6">{t('lib.title')}</h1>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
         <button

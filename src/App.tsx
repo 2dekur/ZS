@@ -44,9 +44,9 @@ export default function App() {
   return (
     <div className="app-root flex flex-col h-screen text-zs-text overflow-hidden select-none">
       <Titlebar />
-      <div className="flex flex-1 overflow-hidden gap-2 px-2 pb-2">
+      <div className="flex flex-1 min-h-0 overflow-hidden gap-3 px-3 pb-3">
         <Sidebar />
-        <main key={JSON.stringify(view)} className="panel flex-1 overflow-y-auto scrollbar-thin">
+        <main key={JSON.stringify(view)} className="panel flex-1 overflow-y-auto scrollbar-thin pb-[var(--dock)]">
           <Main />
         </main>
         <RightPanel />

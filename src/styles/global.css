@@ -11,16 +11,29 @@
     --zs-accent-light: #8fb0ff;
     --zs-text: #d7deec;
     --zs-muted: #7d879c;
-    --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.018));
-    --glass-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.035));
-    --glass-blue: linear-gradient(180deg, rgba(42, 91, 240, 0.24), rgba(42, 91, 240, 0.1));
+    --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.018));
+    --glass-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.035));
+    --glass-blue: linear-gradient(180deg, rgba(42, 91, 240, 0.26), rgba(42, 91, 240, 0.1));
     --edge: rgba(255, 255, 255, 0.07);
-    --shine: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --shine: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    /* Liquid glass: specular top light, soft rim all round, faint ZS-blue glow from inside. */
+    --rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.04), inset 0 0 0 1px rgba(255, 255, 255, 0.055), inset 0 0 24px rgba(91, 130, 255, 0.06);
+    --dock: 104px; /* room under scrolling content for the floating player */
   }
 
   html, body { margin: 0; padding: 0; height: 100%; background: var(--zs-bg); color: var(--zs-text); overflow: hidden; }
-  body { font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px; letter-spacing: 0.005em; }
-  h1, h2 { font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; letter-spacing: -0.01em; }
+  /* Inter with optical sizing: text cuts at small sizes, display cuts on titles (like SF Pro). */
+  body {
+    font-family: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    font-optical-sizing: auto;
+    font-feature-settings: 'cv11', 'ss03';
+    font-size: 14.5px;
+    line-height: 1.45;
+    letter-spacing: -0.006em;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3 { letter-spacing: -0.022em; }
+  h1 { letter-spacing: -0.035em; }
   ::selection { background: rgba(42, 91, 240, 0.45); }
 
   .app-root {
@@ -43,79 +56,98 @@
 }
 
 @layer components {
-  /* Liquid glass surfaces: gradients + hairline edge + top highlight, no backdrop blur (nothing moves behind them). */
+  /* Panels sit on a still background: glass look from gradients and rims only, no backdrop filter (no CPU). */
   .panel {
     background: var(--glass);
-    border: 1px solid var(--edge);
-    box-shadow: var(--shine), 0 12px 40px rgba(0, 0, 0, 0.35);
-    border-radius: 18px;
+    box-shadow: var(--rim), 0 18px 50px rgba(0, 0, 0, 0.32);
+    border-radius: 24px;
   }
   .glass {
     background: var(--glass);
-    border: 1px solid var(--edge);
-    box-shadow: var(--shine);
-    border-radius: 16px;
+    box-shadow: var(--rim);
+    border-radius: 20px;
   }
+  .view-pad { padding: 30px 38px 28px; }
+  .wordmark { letter-spacing: -0.045em; background: linear-gradient(135deg, #c3d3ff 10%, #6f93ff 55%, #2f5cf0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* Liquid glass for what floats over moving content (player, menus): real blur + refraction (see glass.ts),
+     a light rim drawn as a gradient border, and the ZS blue tint. */
+  .lg {
+    position: relative;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.035) 55%, rgba(42, 91, 240, 0.07)), rgba(10, 14, 28, 0.42);
+    -webkit-backdrop-filter: blur(22px) saturate(1.8);
+    backdrop-filter: blur(22px) saturate(1.8);
+    box-shadow: var(--rim), 0 22px 60px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+  .lg::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: linear-gradient(140deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.06) 30%, rgba(143, 176, 255, 0.08) 62%, rgba(143, 176, 255, 0.38));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  [data-anim='lite'] .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: rgba(14, 19, 34, 0.96); }
 
   .track-row {
-    border: 1px solid transparent;
-    border-radius: 12px;
-    transition: background 0.12s ease, border-color 0.12s ease;
+    border-radius: 14px;
+    transition: background 0.12s ease, box-shadow 0.12s ease;
   }
-  .track-row:hover { background: var(--glass-strong); border-color: var(--edge); box-shadow: var(--shine); }
-  .track-row.active { background: var(--glass-blue); border-color: rgba(143, 176, 255, 0.22); box-shadow: inset 0 1px 0 rgba(143, 176, 255, 0.16); }
+  .track-row:hover { background: var(--glass-strong); box-shadow: var(--rim); }
+  .track-row.active { background: var(--glass-blue); box-shadow: inset 0 1px 0 rgba(143, 176, 255, 0.2), inset 0 0 0 1px rgba(143, 176, 255, 0.16); }
 
   .nav-item {
-    @apply flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold w-full text-left text-zs-muted;
-    border: 1px solid transparent;
+    @apply flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-[14.5px] font-medium w-full text-left text-zs-muted;
     transition: color 0.15s ease, background 0.15s ease;
   }
   .nav-item:hover { color: var(--zs-accent-light); }
-  .nav-item.active { @apply text-zs-text; background: var(--glass-strong); border-color: var(--edge); box-shadow: var(--shine); }
+  .nav-item.active { @apply text-zs-text font-semibold; background: var(--glass-strong); box-shadow: var(--rim); }
   .nav-item.active:hover { color: var(--zs-accent-light); }
 
-  .lib-item { @apply flex items-center gap-3 p-1.5 rounded-xl w-full; border: 1px solid transparent; }
-  .lib-item:hover { background: rgba(255, 255, 255, 0.04); }
-  .lib-item.active { background: var(--glass-strong); border-color: var(--edge); }
+  .lib-item { @apply flex items-center gap-3 p-2 rounded-2xl w-full; }
+  .lib-item:hover { background: rgba(255, 255, 255, 0.045); }
+  .lib-item.active { background: var(--glass-strong); box-shadow: var(--rim); }
 
-  .player-bar {
-    background: linear-gradient(180deg, rgba(20, 26, 44, 0.92), rgba(11, 15, 27, 0.92));
-    border: 1px solid var(--edge);
-    box-shadow: var(--shine), 0 16px 50px rgba(0, 0, 0, 0.5);
-    border-radius: 20px;
-  }
+  /* The floating player: a liquid glass capsule over the content (refraction added in glass.ts). */
+  .player-bar { border-radius: 28px; }
 
-  .card { border: 1px solid transparent; transition: background 0.15s ease, border-color 0.15s ease; }
-  .card:hover { background: var(--glass-strong); border-color: var(--edge); box-shadow: var(--shine); }
-  .quick-tile { background: var(--glass); border: 1px solid var(--edge); box-shadow: var(--shine); transition: background 0.15s ease; }
+  .card { border-radius: 20px; transition: background 0.15s ease, box-shadow 0.15s ease; }
+  .card:hover { background: var(--glass-strong); box-shadow: var(--rim); }
+  .quick-tile { background: var(--glass); box-shadow: var(--rim); transition: background 0.15s ease; }
   .quick-tile:hover { background: var(--glass-strong); }
 
-  .search-box { background: var(--glass-strong); border: 1px solid var(--edge); box-shadow: var(--shine); transition: border-color 0.15s ease; }
-  .search-box:focus-within { border-color: rgba(143, 176, 255, 0.5); }
+  .search-box { background: var(--glass-strong); box-shadow: var(--rim); transition: box-shadow 0.15s ease; }
+  .search-box:focus-within { box-shadow: var(--rim), 0 0 0 1px rgba(143, 176, 255, 0.55), 0 0 24px rgba(42, 91, 240, 0.25); }
 
-  /* Floating overlays: the only places with real blur (small, over moving content). */
+  /* Menus and popovers float over content: liquid glass too. */
   .ctx-menu {
-    background: rgba(16, 21, 36, 0.88);
-    backdrop-filter: blur(22px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    box-shadow: var(--shine), 0 18px 50px rgba(0, 0, 0, 0.55);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03) 60%, rgba(42, 91, 240, 0.06)), rgba(12, 16, 30, 0.72);
+    -webkit-backdrop-filter: blur(26px) saturate(1.8);
+    backdrop-filter: blur(26px) saturate(1.8);
+    box-shadow: var(--rim), 0 24px 60px rgba(0, 0, 0, 0.55);
   }
+  [data-anim='lite'] .ctx-menu { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(16, 21, 36, 0.98); }
 
+  /* ZS blue glass drop: glossy top light, deep blue body. */
   .btn-primary {
     @apply flex items-center justify-center rounded-full text-white transition-transform;
-    background: linear-gradient(180deg, #3a6bff, #2349d4);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 20px rgba(42, 91, 240, 0.35);
+    background: radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.35), transparent 55%), linear-gradient(180deg, #4675ff, #2147d6);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 6px rgba(9, 24, 90, 0.45), 0 8px 24px rgba(42, 91, 240, 0.4);
   }
-  .btn-primary:hover { transform: scale(1.04); }
-  .btn-primary:active { transform: scale(0.96); }
+  .btn-primary:hover { transform: scale(1.05); }
+  .btn-primary:active { transform: scale(0.95); }
 
-  .chip { @apply px-3 py-1 rounded-full text-xs; background: var(--glass-strong); border: 1px solid var(--edge); color: var(--zs-text); transition: color 0.15s ease; }
+  .chip { @apply px-3.5 py-1 rounded-full text-[13px] font-medium; background: var(--glass-strong); box-shadow: var(--rim); color: var(--zs-text); transition: color 0.15s ease, background 0.15s ease; }
   .chip:hover { color: var(--zs-accent-light); }
 
   /* Hover = ZS Blue: titles inside any hovered row, card, tile or menu entry. */
   .hl { transition: color 0.15s ease; }
   .group:hover .hl, .hl:hover { color: var(--zs-accent-light); }
-  .chip.on { background: var(--glass-blue); border-color: rgba(143, 176, 255, 0.35); color: #fff; }
+  .chip.on { background: var(--glass-blue); box-shadow: inset 0 1px 0 rgba(143, 176, 255, 0.3), inset 0 0 0 1px rgba(143, 176, 255, 0.35); color: #fff; }
 
   .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
   .scrollbar-thin::-webkit-scrollbar-track, .scrollbar-thin::-webkit-scrollbar-corner { background: transparent; }
@@ -151,7 +183,7 @@
 
   /* Drag & drop: line above the row a track would land on, glow on a playlist that accepts it. */
   .drop-line { box-shadow: inset 0 2px 0 var(--zs-accent-light); }
-  .drop-on { background: var(--glass-blue) !important; border-color: rgba(143, 176, 255, 0.45) !important; }
+  .drop-on { background: var(--glass-blue) !important; box-shadow: inset 0 0 0 1px rgba(143, 176, 255, 0.5) !important; }
 
   /* Full-screen Now Playing: the cover, blurred once, behind everything. */
   .np-backdrop { position: absolute; inset: -10%; background-size: cover; background-position: center; filter: blur(70px) saturate(1.3); opacity: 0.45; }

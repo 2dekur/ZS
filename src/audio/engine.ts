@@ -2,7 +2,8 @@ import { EQ_BANDS } from '../store/player'
 import type { Settings } from '../types'
 import { loudnessCompensation } from './zsloudness'
 
-// Two decks: the next track loads on the idle deck so it can crossfade in (or start with no gap).
+// Three decks: the playing one, the next track (armed early: skip = instant switch) and the one just left
+// (kept loaded: going back = instant switch). The next track can also crossfade in, or start with no gap.
 // Graph: deck.el → source → level (per-track loudness) → fade → compLow → compHigh → dry → out
 //                                                                               ↘ preamp → EQ → wet → out
 interface Deck { el: HTMLAudioElement; level: GainNode; fade: GainNode; id: string | null; quality: string }
@@ -12,13 +13,14 @@ const FORWARDED = ['timeupdate', 'progress', 'durationchange', 'emptied', 'playi
 /** Events from whichever deck is playing (the Player and controller listen here). */
 export const events = new EventTarget()
 
-const els = [new Audio(), new Audio()]
+const els = [new Audio(), new Audio(), new Audio()]
 for (const el of els) {
   el.crossOrigin = 'anonymous'
   el.preload = 'auto'
 }
 let decks: Deck[] = []
 let active = 0
+let retired: number | null = null // deck that played just before the current one
 for (const [i, el] of els.entries()) {
   for (const type of FORWARDED) el.addEventListener(type, () => { if (i === active) events.dispatchEvent(new Event(type)) })
 }
@@ -146,10 +148,18 @@ function prepareDeck(d: Deck, videoId: string, quality: string, startAt: number)
 export function load(videoId: string, quality: string, startAt = 0) {
   graph()
   clearTimeout(fadeTimer)
-  const idle = decks[1 - active]
-  idle.el.pause()
-  idle.fade.gain.cancelScheduledValues(0)
-  idle.fade.gain.value = 0
+  // A different track goes on a free deck; the one we leave stays loaded as "previous".
+  if (decks[active].id && decks[active].id !== videoId) {
+    const free = decks.findIndex((_, i) => i !== active && i !== retired)
+    retired = active
+    active = free
+  }
+  for (const [i, d] of decks.entries()) {
+    if (i === active) continue
+    d.el.pause()
+    d.fade.gain.cancelScheduledValues(0)
+    d.fade.gain.value = 0
+  }
   decks[active].fade.gain.cancelScheduledValues(0)
   decks[active].fade.gain.value = 1
   prepareDeck(decks[active], videoId, quality, startAt)
@@ -158,20 +168,32 @@ export function load(videoId: string, quality: string, startAt = 0) {
 /** Loads the upcoming track on the idle deck, paused, so the handoff is instant. */
 export function arm(videoId: string, quality: string) {
   graph()
-  const idle = decks[1 - active]
-  if (idle.id === videoId && idle.quality === quality && idle.el.src) return
+  if (deckOf(videoId, quality) !== null) return
+  // Never the playing deck, and keep the previous track loaded when we can.
+  const free = decks.findIndex((_, i) => i !== active && i !== retired)
+  const idle = decks[free]
   idle.el.pause()
   prepareDeck(idle, videoId, quality, 0)
 }
 
-export const armedId = () => (decks.length ? decks[1 - active].id : null)
+/** A non-playing deck already holding this track (armed next, or the one just left). */
+function deckOf(videoId: string, quality?: string): number | null {
+  const i = decks.findIndex((d, k) => k !== active && d.id === videoId && (!quality || d.quality === quality) && d.el.src)
+  return i < 0 ? null : i
+}
+export const has = (videoId: string) => deckOf(videoId) !== null
 
-/** Switches to the armed deck: crossfades over `seconds` (equal power), or cuts with no gap at 0. */
-export async function handoff(seconds: number) {
+/** Switches to the deck holding `videoId` (from its start): crossfades over `seconds` (equal power), or cuts with no gap at 0. */
+export async function handoff(seconds: number, videoId: string) {
   const c = graph()
+  const target = deckOf(videoId)
+  if (target === null) throw new Error('not loaded')
+  const fromIndex = active
   const from = decks[active]
-  const to = decks[1 - active]
-  active = 1 - active
+  const to = decks[target]
+  active = target
+  retired = fromIndex
+  if (to.el.currentTime > 0.1) to.el.currentTime = 0
   const now = c.currentTime
   from.fade.gain.cancelScheduledValues(now)
   to.fade.gain.cancelScheduledValues(now)
@@ -197,12 +219,9 @@ export async function handoff(seconds: number) {
   await to.el.play()
   apply()
   clearTimeout(fadeTimer)
-  fadeTimer = setTimeout(() => {
-    from.el.pause()
-    from.el.removeAttribute('src')
-    from.el.load()
-    from.id = null
-  }, seconds * 1000 + 200)
+  // The deck we left stays loaded (paused) so going back is instant. A hard cut stops it right away.
+  if (seconds <= 0.05) from.el.pause()
+  else fadeTimer = setTimeout(() => from.el.pause(), seconds * 1000 + 200)
 }
 
 export function unload() {

@@ -5,7 +5,7 @@ import { Play, Pause, SkipBack, SkipForward, Heart, ChevronDown, LoaderCircle } 
 import { nowPlayingOpenAtom, currentTrackAtom, isPlayingAtom, isBufferingAtom, likedIdsAtom, toggleLikeAtom } from '../store/player'
 import { next, previous } from '../audio/controller'
 import { Seekbar } from './Player'
-import { LyricsPanel } from './RightPanel'
+import { LyricsView, TranslateMenu } from './Lyrics'
 import { Cover, IconBtn, ArtistLink, sized } from './ui'
 import { useT } from '../i18n'
 
@@ -39,6 +39,8 @@ export default function NowPlaying() {
       <IconBtn title={`${t('np.close')} (Esc)`} onClick={() => setOpen(false)} className="absolute top-5 left-5 w-10 h-10 bg-white/[0.06] hover:bg-white/10 z-10">
         <ChevronDown className="w-6 h-6" />
       </IconBtn>
+
+      <TranslateMenu className="absolute top-5 right-6 z-10" />
 
       <div className="relative h-full grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-16 px-[6vw] py-[8vh] items-center">
         <div className="flex flex-col items-center gap-7 min-w-0">
@@ -76,7 +78,7 @@ export default function NowPlaying() {
         </div>
 
         <div className="h-full overflow-y-auto scrollbar-none np-fade min-w-0 pr-4">
-          <LyricsPanel big />
+          <LyricsView big />
         </div>
       </div>
     </div>

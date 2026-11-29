@@ -279,6 +279,14 @@ const en = {
   'bk.restored': 'Backup restored ({n} added)',
   'bk.invalid': 'This file is not a Zsound backup',
   'set.sc.full': 'Full screen',
+  'ly.translate': 'Translation',
+  'ly.off': 'Off',
+  'ly.aiModel': 'ZS AI is getting ready, first time only ({n}%)',
+  'ly.aiListen': 'ZS AI is listening to the song…',
+  'ly.aiWrite': 'ZS AI is writing the lyrics…',
+  'ly.aiNote': 'No lyrics exist for this song: ZS AI writes them from the audio, once.',
+  'ly.aiFail': 'No lyrics for this song, and ZS AI could not write them.',
+  'ly.aiResult': 'Result from ZS AI',
 }
 
 export type Key = keyof typeof en
@@ -553,6 +561,14 @@ const fr: Record<Key, string> = {
   'bk.restored': 'Sauvegarde restaurée ({n} ajoutés)',
   'bk.invalid': 'Ce fichier n’est pas une sauvegarde Zsound',
   'set.sc.full': 'Plein écran',
+  'ly.translate': 'Traduction',
+  'ly.off': 'Désactivée',
+  'ly.aiModel': 'ZS AI se prépare, la première fois seulement ({n} %)',
+  'ly.aiListen': 'ZS AI écoute le son…',
+  'ly.aiWrite': 'ZS AI écrit les paroles…',
+  'ly.aiNote': 'Aucune parole n’existe pour ce son : ZS AI les écrit à partir de l’audio, une seule fois.',
+  'ly.aiFail': 'Pas de paroles pour ce son, et ZS AI n’a pas pu les écrire.',
+  'ly.aiResult': 'Résultat de ZS AI',
 }
 
 const DICTS: Record<Lang, Record<Key, string>> = { en, fr }

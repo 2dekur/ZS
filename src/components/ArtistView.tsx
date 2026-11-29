@@ -33,10 +33,10 @@ export default function ArtistView({ id }: { id: string }) {
     return () => { live = false }
   }, [id])
 
-  if (failed) return <p className="p-6 text-sm text-zs-muted">{t('col.loadFail')}</p>
+  if (failed) return <p className="view-pad text-sm text-zs-muted">{t('col.loadFail')}</p>
   if (!page) {
     return (
-      <div className="p-6 space-y-4">
+      <div className="view-pad space-y-4">
         <div className="flex items-end gap-6"><Skeleton className="w-48 h-48 !rounded-full" /><Skeleton className="h-14 w-80" /></div>
         {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}
       </div>
@@ -52,7 +52,7 @@ export default function ArtistView({ id }: { id: string }) {
   }
 
   return (
-    <div className="p-6 space-y-8 view-in">
+    <div className="view-pad space-y-10 view-in">
       <div className="flex items-end gap-6">
         <Cover src={page.thumbnail} size={544} className="w-48 h-48 shadow-2xl" rounded="rounded-full" />
         <div className="min-w-0">

@@ -59,7 +59,7 @@ export function SmartView({ id }: { id: SmartId }) {
 
   const name = t(`smart.${id}` as const)
   return (
-    <div className="p-6 view-in">
+    <div className="view-pad view-in">
       <Header cover={<SmartCover id={id} />} kind={t('lib.forYou')} title={name} name={name} subtitle={t(`smart.${id}.desc` as const)} tracks={tracks}>
         <DownloadAll tracks={tracks} />
       </Header>
@@ -81,7 +81,7 @@ export function DownloadsView() {
   const mb = Math.round(items.reduce((s, i) => s + i.size, 0) / 1048576)
   const name = t('nav.downloads')
   return (
-    <div className="p-6 view-in">
+    <div className="view-pad view-in">
       <Header
         cover={
           <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0 border border-white/10" style={{ background: 'linear-gradient(135deg, #1c3fb8, #0d1d55)' }}>
@@ -160,7 +160,7 @@ export function StatsView() {
   const label = t(period === 'month' ? 'st.month' : period === 'year' ? 'st.year' : 'st.all')
 
   return (
-    <div className="p-6 space-y-8 view-in">
+    <div className="view-pad space-y-10 view-in">
       <div className="flex items-end justify-between gap-4">
         <div>
           <div className="text-[11px] font-semibold text-zs-muted uppercase tracking-widest flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5 text-zs-accent-light" />{label}</div>

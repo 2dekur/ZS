@@ -1,9 +1,7 @@
-- ZS Mix : jusqu'à 6 mix par jour faits par l'algorithme ZS, un par artiste que tu écoutes le plus, avec le logo Zsound
-- Recherche complète : onglets Tout, Titres, Artistes, Albums, Playlists
-- Humeurs et genres : explore la musique par ambiance depuis la page Rechercher
-- Suivre des artistes : nouvelles sorties regroupées et notification Windows quand un artiste suivi sort un titre
-- Glisser-déposer : réorganise tes playlists et ta file d'attente, dépose un titre sur une playlist ou sur tes Titres likés
-- Plein écran : grande pochette, contrôles et paroles synchronisées (touche F)
-- Historique d'écoute jour par jour
-- Sauvegarde : exporte et restaure tes likes, playlists, artistes suivis, historique et réglages
-- Les pochettes des playlists éditoriales n'affichent plus le logo YouTube Music
+- Liquid glass : lecteur flottant en verre qui réfracte ce qui défile dessous, reflets et teinte bleu ZS
+- Interface plus respirable : nouvelle police Inter (fini l'effet pixelisé), plus d'espace, nouveau logo Zsound
+- Lancement plus rapide : la fenêtre s'ouvre tout de suite, le moteur audio se prépare après l'affichage
+- Suivant instantané et retour en arrière quasi instantané : le son suivant et le précédent restent prêts en mémoire
+- ZS Engine 100 % maison renforcé : un troisième client natif avant tout recours à yt-dlp
+- ZS Lyrics : plus de sources de paroles, et si un son n'en a aucune, ZS AI les écrit à partir de l'audio (« Résultat de ZS AI »)
+- Traduction des paroles sous chaque ligne, dans la langue de ton choix (bouton Traduction)

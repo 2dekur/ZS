@@ -37,7 +37,7 @@ export default function Sidebar() {
   }
 
   return (
-    <aside className="panel w-60 flex-shrink-0 flex flex-col py-3 px-2 gap-1">
+    <aside className="panel w-64 flex-shrink-0 flex flex-col pt-4 px-3 pb-[var(--dock)] gap-1">
       {NAV.map(({ kind, key, Icon }) => (
         <button key={kind} type="button" onClick={() => navigate({ kind })} className={`nav-item ${view.kind === kind ? 'active' : ''}`}>
           <Icon className="w-5 h-5" />

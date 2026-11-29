@@ -45,6 +45,8 @@ export interface Playlist {
 }
 
 export interface LyricLine { time: number; text: string }
+export type LyricsSource = 'lrclib' | 'youtube' | 'zsai'
+export interface LyricsResult { synced: LyricLine[] | null; plain: string | null; source: LyricsSource | null }
 
 export type Quality = 'low' | 'normal' | 'high' | 'zs'
 export type RepeatMode = 'off' | 'all' | 'one'
@@ -81,6 +83,8 @@ export interface Settings {
   discord?: boolean
   speed?: number
   globalKeys?: boolean
+  /** ZS Lyrics translation language ('' = off). */
+  lyricsLang?: string
 }
 
 export interface SearchAll { top: Collection | null; artists: Collection[]; albums: Collection[]; playlists: Collection[] }
@@ -117,8 +121,9 @@ declare global {
       search: (q: string) => Promise<Track[]>
       suggestions: (q: string) => Promise<string[]>
       radio: (id: string, playlistId?: string) => Promise<Track[]>
-      lyrics: (id: string) => Promise<string | null>
-      syncedLyrics: (id: string, t: { title: string; artist: string; duration: number }) => Promise<LyricLine[] | null>
+      getLyrics: (id: string, t: { title: string; artist: string; duration: number }) => Promise<LyricsResult>
+      saveAiLyrics: (id: string, lines: LyricLine[]) => Promise<boolean>
+      translateLyrics: (lines: string[], to: string) => Promise<string[] | null>
       home: () => Promise<Shelf[]>
       searchAll: (q: string) => Promise<SearchAll>
       moods: () => Promise<{ title: string; items: Mood[] }[]>

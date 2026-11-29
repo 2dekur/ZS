@@ -55,7 +55,7 @@ export default function HomeView() {
   const quick = recent.slice(0, 6)
 
   return (
-    <div className="p-6 space-y-8 view-in">
+    <div className="view-pad space-y-10 view-in">
       <h1 className="text-4xl font-semibold text-zs-text">{t(greetingKey())}</h1>
 
       {quick.length > 0 && (

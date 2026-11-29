@@ -43,7 +43,7 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
             key={`${tr.id}-${i}`}
             {...dragProps(tr, group, i)}
             {...dropProps(i)}
-            className={`track-row group grid ${cols} items-center gap-3 px-3 py-1.5 cursor-pointer ${active ? 'active' : ''} ${over === i ? 'drop-line' : ''}`}
+            className={`track-row group grid ${cols} items-center gap-4 px-3.5 py-2 cursor-pointer ${active ? 'active' : ''} ${over === i ? 'drop-line' : ''}`}
             onClick={() => (onPlay ? onPlay(i) : playContext({ tracks, index: i, name: contextName }))}
             onMouseEnter={() => window.zsound.prefetch(tr.id)}
             onContextMenu={(e) => openMenu(e, tr, { playlistId, index: i })}
@@ -54,7 +54,7 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
                 : <><span className="group-hover:hidden">{i + 1}</span><Play className="w-3.5 h-3.5 mx-auto hidden group-hover:block text-zs-text" fill="currentColor" /></>}
             </div>
             <div className="flex items-center gap-3 min-w-0">
-              <Cover src={tr.thumbnail} size={96} className="w-10 h-10" rounded="rounded-lg" />
+              <Cover src={tr.thumbnail} size={96} className="w-11 h-11" rounded="rounded-xl" />
               <div className="min-w-0">
                 <div className={`text-[14px] truncate ${active ? 'text-zs-accent-light font-medium' : 'text-zs-text hl'}`}>{tr.title}</div>
                 <ArtistLink track={tr} />

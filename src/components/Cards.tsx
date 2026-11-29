@@ -23,7 +23,7 @@ export function TrackCard({ track, onPlay }: { track: Track; onPlay: () => void 
   const openMenu = useOpenMenu()
   return (
     <div
-      className="card lift group w-40 flex-shrink-0 p-2.5 rounded-2xl cursor-pointer"
+      className="card lift group w-44 flex-shrink-0 p-3 cursor-pointer"
       onClick={onPlay}
       onMouseEnter={() => window.zsound.prefetch(track.id)}
       onContextMenu={(e) => openMenu(e, track)}
@@ -44,7 +44,7 @@ export function CollectionCard({ item }: { item: Collection }) {
   const artist = item.id.startsWith('UC')
   return (
     <div
-      className={`card lift group w-40 flex-shrink-0 p-2.5 rounded-2xl cursor-pointer ${artist ? 'text-center' : ''}`}
+      className={`card lift group w-44 flex-shrink-0 p-3 cursor-pointer ${artist ? 'text-center' : ''}`}
       onClick={() => navigate(artist ? { kind: 'artist', id: item.id } : { kind: 'collection', id: item.id })}
     >
       <div className={`relative mb-2 overflow-hidden ${artist ? 'rounded-full' : 'rounded-xl'}`}>
@@ -61,8 +61,8 @@ export function CollectionCard({ item }: { item: Collection }) {
 export function Row({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h2 className="text-xl font-semibold text-zs-text mb-3 px-1">{title}</h2>
-      <div className="flex gap-1 overflow-x-auto pb-2 scrollbar-thin -mx-1">{children}</div>
+      <h2 className="text-[22px] font-semibold text-zs-text mb-4 px-1">{title}</h2>
+      <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-thin -mx-1">{children}</div>
     </section>
   )
 }

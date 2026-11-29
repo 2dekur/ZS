@@ -13,7 +13,7 @@ export default function Toast() {
 
   if (!toast) return null
   return (
-    <div key={toast.id} role="status" className="fixed left-1/2 -translate-x-1/2 bottom-28 z-50 px-4 py-2 rounded-full text-sm text-zs-text fade-in ctx-menu">
+    <div key={toast.id} role="status" className="fixed left-1/2 -translate-x-1/2 bottom-32 z-50 px-4 py-2 rounded-full text-sm text-zs-text fade-in ctx-menu">
       {toast.msg}
     </div>
   )

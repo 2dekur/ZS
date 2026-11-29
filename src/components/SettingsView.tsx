@@ -126,7 +126,7 @@ export default function SettingsView() {
   }
 
   return (
-    <div className="p-6 max-w-3xl space-y-4 view-in">
+    <div className="view-pad max-w-3xl space-y-4 view-in">
       <h1 className="text-4xl font-semibold text-zs-text mb-2">{t('set.title')}</h1>
 
       <Section title={t('set.language')} desc={t('set.languageDesc')}>
