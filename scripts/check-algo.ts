@@ -90,6 +90,40 @@ assert.equal(sum.artists[0].name, 'Tiakola')
 assert.deepEqual(onRepeat(log, now).map((x) => x.id), ['r1', 'r2'])
 assert.deepEqual(forgottenFavorites(log, [t('lk', 'Liked old', 'Someone')], now).map((x) => x.id), ['lk', 'o1'])
 assert.deepEqual(discoverySeeds(log, [], now).map((x) => x.id), ['r1', 'r2'])
+const { zsMixSeeds, diffReleases } = await import('../src/audio/insights.ts')
+{
+  const a = { id: 'UCa', name: 'A', thumbnail: '' }
+  const rel = (id: string) => ({ id, title: id, subtitle: '2026', thumbnail: '', artist: a, year: 2026 })
+  const first = diffReleases([rel('MPRE1')], [a], {})
+  assert.equal(first.fresh.length, 0, 'first check of an artist only records what is already out')
+  const second = diffReleases([rel('MPRE2'), rel('MPRE1')], [a], first.seen)
+  assert.deepEqual(second.fresh.map((r) => r.id), ['MPRE2'])
+  assert.deepEqual(second.seen.UCa, ['MPRE1', 'MPRE2'])
+}
+assert.deepEqual(zsMixSeeds(log, [t('lk', 'Liked', 'Oria'), t('lk2', 'Liked 2', 'Tiakola')], [t('rc', 'Recent', 'Niska')], now).map((x) => x.id), ['r1', 'r2', 'lk', 'rc'], 'one seed per artist: top artists first, then likes and recents')
+{
+  // Library backup: merge, never lose what is already here, reject foreign files.
+  const { mergeBackup, toBackup } = await import('../src/store/backup.ts')
+  const settings = { quality: 'zs', normalize: true, eqEnabled: false, eq: [0, 0, 0, 0, 0], autoplay: true } as any
+  const cur = { liked: [t('a', 'A', 'X')], playlists: [{ id: 'p1', name: 'P', tracks: [t('a', 'A', 'X')], createdAt: 1 }], followed: [], plays: [play('a', 'X', 1)], settings }
+  const file = toBackup({
+    liked: [t('a', 'A', 'X'), t('b', 'B', 'Y')],
+    playlists: [{ id: 'p1', name: 'P', tracks: [t('c', 'C', 'Z')], createdAt: 1 }, { id: 'p2', name: 'Q', tracks: [], createdAt: 2 }],
+    followed: [{ id: 'UC1', name: 'Y', thumbnail: '' }],
+    plays: [play('a', 'X', 1), play('b', 'Y', 2)],
+    settings: { ...settings, quality: 'high', normalize: 'yes', evil: 1 },
+  })
+  const { lib, added } = mergeBackup(cur, file)
+  assert.deepEqual(lib.liked.map((x) => x.id), ['b', 'a'])
+  assert.deepEqual(lib.playlists.map((p) => [p.id, p.tracks.map((x) => x.id)]), [['p1', ['a', 'c']], ['p2', []]])
+  assert.equal(lib.followed.length, 1)
+  assert.equal(lib.plays.length, 2, 'the same play is not counted twice')
+  assert.equal(lib.settings.quality, 'high')
+  assert.equal(lib.settings.normalize, true, 'wrong type is ignored')
+  assert.equal((lib.settings as any).evil, undefined, 'unknown keys are ignored')
+  assert.equal(added, 2)
+  assert.throws(() => mergeBackup(cur, '{"app":"other","data":{}}'))
+}
 assert.equal(isoWeek(Date.UTC(2026, 10, 26)), '2026-W48')
 assert.equal(isoWeek(Date.UTC(2027, 0, 1)), '2026-W53')
 

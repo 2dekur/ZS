@@ -9,6 +9,9 @@ import SettingsView from './components/SettingsView'
 import { CollectionView, LikedView, PlaylistView } from './components/CollectionViews'
 import ArtistView from './components/ArtistView'
 import { StatsView, DownloadsView, SmartView } from './components/InsightsViews'
+import { ZsMixView } from './components/ZsMix'
+import { ReleasesView, HistoryView, MoodView } from './components/DiscoverViews'
+import NowPlaying from './components/NowPlaying'
 import RightPanel from './components/RightPanel'
 import Player from './components/Player'
 import ContextMenu from './components/ContextMenu'
@@ -29,6 +32,10 @@ function Main() {
     case 'stats': return <StatsView />
     case 'downloads': return <DownloadsView />
     case 'smart': return <SmartView key={view.id} id={view.id} />
+    case 'zsmix': return <ZsMixView key={view.n} n={view.n} />
+    case 'releases': return <ReleasesView />
+    case 'history': return <HistoryView />
+    case 'mood': return <MoodView key={view.params} params={view.params} title={view.title} />
   }
 }
 
@@ -48,6 +55,7 @@ export default function App() {
       <ContextMenu />
       <Toast />
       <UpdateNotice />
+      <NowPlaying />
     </div>
   )
 }

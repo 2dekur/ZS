@@ -83,6 +83,11 @@ export interface Settings {
   globalKeys?: boolean
 }
 
+export interface SearchAll { top: Collection | null; artists: Collection[]; albums: Collection[]; playlists: Collection[] }
+export type SearchKind = 'artists' | 'albums' | 'playlists'
+export interface Mood { title: string; params: string; color: string }
+export interface FollowedArtist { id: string; name: string; thumbnail: string }
+
 export interface DownloadState { status: 'queued' | 'downloading' | 'done' | 'error' | 'removed'; progress?: number }
 export type SmartId = 'repeat' | 'forgotten' | 'weekly'
 
@@ -101,6 +106,10 @@ export type View =
   | { kind: 'stats' }
   | { kind: 'downloads' }
   | { kind: 'smart'; id: SmartId }
+  | { kind: 'zsmix'; n: number }
+  | { kind: 'releases' }
+  | { kind: 'history' }
+  | { kind: 'mood'; params: string; title: string }
 
 declare global {
   interface Window {
@@ -111,6 +120,14 @@ declare global {
       lyrics: (id: string) => Promise<string | null>
       syncedLyrics: (id: string, t: { title: string; artist: string; duration: number }) => Promise<LyricLine[] | null>
       home: () => Promise<Shelf[]>
+      searchAll: (q: string) => Promise<SearchAll>
+      moods: () => Promise<{ title: string; items: Mood[] }[]>
+      mood: (params: string) => Promise<Shelf[]>
+      searchKind: (q: string, kind: SearchKind) => Promise<Collection[]>
+      toggleFullscreen: (on?: boolean) => void
+      showWindow: () => void
+      saveBackup: (json: string) => Promise<boolean>
+      openBackup: () => Promise<string | null>
       collection: (id: string, full?: boolean) => Promise<CollectionPage>
       artist: (id: string) => Promise<ArtistPage>
       importLink: (url: string) => Promise<{ name: string; tracks: Track[]; missed: number }>

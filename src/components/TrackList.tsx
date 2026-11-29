@@ -3,7 +3,7 @@ import { Heart, Ellipsis, Play, AudioLines, CircleArrowDown } from 'lucide-react
 import {
   playContextAtom, currentTrackAtom, isPlayingAtom, likedIdsAtom, toggleLikeAtom, navigateAtom, downloadsAtom,
 } from '../store/player'
-import { Cover, formatTime, useOpenMenu, ArtistLink } from './ui'
+import { Cover, formatTime, useOpenMenu, ArtistLink, dragProps, useReorder } from './ui'
 import { useT } from '../i18n'
 import type { Track } from '../types'
 
@@ -15,9 +15,13 @@ interface Props {
   onPlay?: (index: number) => void
   playlistId?: string
   showAlbum?: boolean
+  /** Drag a row onto another row of the same list to move it (your playlists). */
+  onReorder?: (from: number, to: number) => void
 }
 
-export default function TrackList({ tracks, contextName = '', onPlay, playlistId, showAlbum = true }: Props) {
+export default function TrackList({ tracks, contextName = '', onPlay, playlistId, showAlbum = true, onReorder }: Props) {
+  const group = playlistId ? `pl:${playlistId}` : 'list'
+  const { over, props: dropProps } = useReorder(group, onReorder)
   const playContext = useSetAtom(playContextAtom)
   const current = useAtomValue(currentTrackAtom)
   const isPlaying = useAtomValue(isPlayingAtom)
@@ -37,7 +41,9 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
         return (
           <div
             key={`${tr.id}-${i}`}
-            className={`track-row group grid ${cols} items-center gap-3 px-3 py-1.5 cursor-pointer ${active ? 'active' : ''}`}
+            {...dragProps(tr, group, i)}
+            {...dropProps(i)}
+            className={`track-row group grid ${cols} items-center gap-3 px-3 py-1.5 cursor-pointer ${active ? 'active' : ''} ${over === i ? 'drop-line' : ''}`}
             onClick={() => (onPlay ? onPlay(i) : playContext({ tracks, index: i, name: contextName }))}
             onMouseEnter={() => window.zsound.prefetch(tr.id)}
             onContextMenu={(e) => openMenu(e, tr, { playlistId, index: i })}

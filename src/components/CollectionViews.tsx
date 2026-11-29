@@ -3,10 +3,10 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { Play, Shuffle, Heart, Trash, LibraryBig } from 'lucide-react'
 import {
   playContextAtom, shuffleAtom, likedAtom, playlistsAtom, renamePlaylistAtom, deletePlaylistAtom,
-  createPlaylistAtom, backAtom, showToastAtom,
+  createPlaylistAtom, backAtom, showToastAtom, movePlaylistTrackAtom,
 } from '../store/player'
 import TrackList from './TrackList'
-import { Cover, IconBtn, Skeleton, formatTime, DownloadAll } from './ui'
+import { Cover, IconBtn, Skeleton, formatTime, DownloadAll, isYtEditorial, cleanSubtitle } from './ui'
 import { useT } from '../i18n'
 import type { CollectionPage, Track } from '../types'
 
@@ -101,7 +101,18 @@ export function CollectionView({ id }: { id: string }) {
   const isAlbum = id.startsWith('MPRE')
   return (
     <div className="p-6 view-in">
-      <Header cover={<Cover src={page.thumbnail} size={544} className="w-48 h-48 shadow-2xl" rounded="rounded-2xl" />} kind={t(isAlbum ? 'col.album' : 'col.playlist')} title={page.title} name={page.title} subtitle={page.subtitle} tracks={page.tracks}>
+      <Header
+        cover={
+          <div className="w-48 h-48 flex-shrink-0 overflow-hidden rounded-2xl shadow-2xl">
+            <div className={isYtEditorial(id) ? 'yt-crop' : ''}><Cover src={page.thumbnail} size={544} className="w-48 h-48" rounded="rounded-none" /></div>
+          </div>
+        }
+        kind={t(isAlbum ? 'col.album' : 'col.playlist')}
+        title={page.title}
+        name={page.title}
+        subtitle={cleanSubtitle(page.subtitle)}
+        tracks={page.tracks}
+      >
         <IconBtn
           title={t('col.save')}
           onClick={() => { createPlaylist({ name: page.title, tracks: page.tracks }); toast(t('col.saved', { t: page.title })) }}
@@ -144,6 +155,7 @@ export function PlaylistView({ id }: { id: string }) {
   const playlist = useAtomValue(playlistsAtom).find((p) => p.id === id)
   const rename = useSetAtom(renamePlaylistAtom)
   const remove = useSetAtom(deletePlaylistAtom)
+  const move = useSetAtom(movePlaylistTrackAtom)
   const back = useSetAtom(backAtom)
   const [editing, setEditing] = useState(false)
   const t = useT()
@@ -178,7 +190,7 @@ export function PlaylistView({ id }: { id: string }) {
         <DownloadAll tracks={playlist.tracks} />
       </Header>
       {playlist.tracks.length
-        ? <TrackList tracks={playlist.tracks} contextName={playlist.name} playlistId={id} />
+        ? <TrackList tracks={playlist.tracks} contextName={playlist.name} playlistId={id} onReorder={(from, to) => move({ id, from, to })} />
         : <p className="text-sm text-zs-muted">{t('col.emptyPlaylist')}</p>}
     </div>
   )

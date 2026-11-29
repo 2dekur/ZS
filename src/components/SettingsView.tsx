@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { Check, Sparkles, RotateCw, Download, LoaderCircle } from 'lucide-react'
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
+import { Check, Sparkles, RotateCw, Download, LoaderCircle, Upload } from 'lucide-react'
 import {
   settingsAtom, streamMetaAtom, EQ_BANDS, EQ_PRESETS, appInfoAtom, updateStateAtom,
+  likedAtom, playlistsAtom, followedAtom, playsAtom, showToastAtom,
 } from '../store/player'
+import { toBackup, mergeBackup } from '../store/backup'
 import { Toggle } from './ui'
 import { useT, langAtom, LANGS, type Key } from '../i18n'
 import type { Quality } from '../types'
@@ -66,6 +68,40 @@ function Updates() {
           {t('upd.check')}
         </button>
       )}
+    </div>
+  )
+}
+
+function Backup() {
+  const store = useStore()
+  const toast = useSetAtom(showToastAtom)
+  const t = useT()
+  const current = () => ({
+    liked: store.get(likedAtom), playlists: store.get(playlistsAtom), followed: store.get(followedAtom),
+    plays: store.get(playsAtom), settings: store.get(settingsAtom),
+  })
+
+  const save = async () => { if (await window.zsound.saveBackup(toBackup(current()))) toast(t('bk.saved')) }
+  const restore = async () => {
+    const raw = await window.zsound.openBackup()
+    if (!raw) return
+    try {
+      const { lib, added } = mergeBackup(current(), raw)
+      store.set(likedAtom, lib.liked)
+      store.set(playlistsAtom, lib.playlists)
+      store.set(followedAtom, lib.followed)
+      store.set(playsAtom, lib.plays)
+      store.set(settingsAtom, lib.settings)
+      toast(t('bk.restored', { n: added }))
+    } catch {
+      toast(t('bk.invalid'))
+    }
+  }
+
+  return (
+    <div className="flex gap-2">
+      <button type="button" onClick={save} className="btn-primary h-9 px-4 gap-2 text-sm"><Download className="w-4 h-4" />{t('bk.export')}</button>
+      <button type="button" onClick={restore} className="chip h-9 px-4 gap-2 text-sm inline-flex items-center"><Upload className="w-4 h-4" />{t('bk.import')}</button>
     </div>
   )
 }
@@ -265,6 +301,10 @@ export default function SettingsView() {
         <Updates />
       </Section>
 
+      <Section title={t('bk.title')} desc={t('bk.desc')}>
+        <Backup />
+      </Section>
+
       <Section title={t('set.shortcuts')}>
         <div className="grid grid-cols-2 gap-y-2 text-sm">
           {([
@@ -274,6 +314,7 @@ export default function SettingsView() {
             ['set.sc.volume', 'Ctrl + ↑ / ↓'],
             ['set.sc.mute', 'M'],
             ['set.sc.search', 'Ctrl + K'],
+            ['set.sc.full', 'F'],
           ] as [Key, string][]).map(([k, keys]) => (
             <div key={k} className="contents">
               <span className="text-zs-muted">{t(k)}</span>

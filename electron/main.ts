@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, nativeTheme, protocol, net, Tray, Menu, nativeImage, globalShortcut, clipboard } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, nativeTheme, protocol, net, Tray, Menu, nativeImage, globalShortcut, clipboard, dialog } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { autoUpdater } from 'electron-updater'
@@ -17,6 +17,8 @@ nativeTheme.themeSource = 'dark'
 
 // One Zsound at a time: a second launch just brings the running one back.
 if (!app.requestSingleInstanceLock()) app.exit(0)
+// Must match the installer's appId, or Windows drops our notifications (new releases).
+app.setAppUserModelId('com.zsound.app')
 
 // Read before app ready: hardware acceleration can only be switched at launch.
 const prefsFile = path.join(app.getPath('userData'), 'prefs.json')
@@ -344,6 +346,34 @@ ipcMain.handle('ytm:radio', (_e, id, playlistId) => ytm.radio(asId(id), /^[\w-]{
 ipcMain.handle('ytm:lyrics', (_e, id) => ytm.lyrics(asId(id)).catch(() => null))
 ipcMain.handle('ytm:synced', (_e, id, t) => syncedLyrics(asId(id), { title: str(t?.title), artist: str(t?.artist), duration: Number(t?.duration) || 0 }))
 ipcMain.handle('ytm:home', () => ytm.home())
+ipcMain.handle('ytm:searchAll', (_e, q) => ytm.searchAll(str(q)))
+ipcMain.handle('ytm:searchKind', (_e, q, kind) => ytm.searchKind(str(q), kind))
+ipcMain.handle('ytm:moods', () => ytm.moods())
+ipcMain.handle('ytm:mood', (_e, params) => ytm.mood(str(params, 200)))
+ipcMain.on('window:show', showMain)
+ipcMain.on('window:fullscreen', (e, on) => {
+  const w = BrowserWindow.fromWebContents(e.sender)
+  w?.setFullScreen(typeof on === 'boolean' ? on : !w.isFullScreen())
+})
+// Library backup: the renderer hands us JSON to save, or reads one back.
+ipcMain.handle('backup:save', async (e, json) => {
+  if (typeof json !== 'string' || json.length > 50_000_000) return false
+  const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender)!, {
+    defaultPath: `zsound-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    filters: [{ name: 'Zsound backup', extensions: ['json'] }],
+  })
+  if (canceled || !filePath) return false
+  fs.writeFileSync(filePath, json)
+  return true
+})
+ipcMain.handle('backup:open', async (e) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, {
+    properties: ['openFile'],
+    filters: [{ name: 'Zsound backup', extensions: ['json'] }],
+  })
+  if (canceled || !filePaths[0] || fs.statSync(filePaths[0]).size > 50_000_000) return null
+  return fs.readFileSync(filePaths[0], 'utf8')
+})
 ipcMain.handle('ytm:collection', (_e, id, full) => ytm.collection(str(id), full === true ? 9 : 0))
 ipcMain.handle('ytm:artist', (_e, id) => {
   if (!/^UC[\w-]{10,40}$/.test(str(id))) throw new Error('bad artist id')

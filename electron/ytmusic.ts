@@ -292,6 +292,95 @@ export function collection(id: string, pages = 9): Promise<CollectionPage> {
   })
 }
 
+export interface SearchAll { top: Collection | null; artists: Collection[]; albums: Collection[]; playlists: Collection[] }
+
+const toCollection = (it: any): Collection => ({
+  id: browseId(it) ?? '',
+  title: text(it.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text) || text(it.title),
+  subtitle: text(it.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text) || text(it.subtitle),
+  thumbnail: hiRes(it.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails),
+})
+
+// Filtered search for the Artists / Albums / Playlists tabs (the unfiltered one only gives a few of each).
+const KIND_PARAMS = {
+  artists: 'EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D',
+  albums: 'EgWKAQIYAWoKEAkQBRAKEAMQBA%3D%3D',
+  playlists: 'EgeKAQQoADgBagwQDhAKEAMQBBAJEAU%3D',
+}
+export type SearchKind = keyof typeof KIND_PARAMS
+const searchKindCache = cached<Collection[]>(10 * 60_000)
+export function searchKind(query: string, kind: SearchKind): Promise<Collection[]> {
+  const q = query.trim()
+  if (!q || !KIND_PARAMS[kind]) return Promise.resolve([])
+  return searchKindCache(`${client.hl}:${client.gl}:${kind}:${q.toLowerCase()}`, async () => {
+    const j = await call('search', { query: q, params: KIND_PARAMS[kind] })
+    const sections = j.contents?.tabbedSearchResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? []
+    return sections
+      .flatMap((s: any) => s.musicShelfRenderer?.contents ?? [])
+      .map((c: any) => c.musicResponsiveListItemRenderer && toCollection(c.musicResponsiveListItemRenderer))
+      .filter((c: Collection | undefined): c is Collection => !!c?.id)
+  })
+}
+
+// Unfiltered search: everything mixed in one list; we keep artists, albums and playlists (songs come from search()).
+const searchAllCache = cached<SearchAll>(10 * 60_000)
+export function searchAll(query: string): Promise<SearchAll> {
+  const q = query.trim()
+  return searchAllCache(`${client.hl}:${client.gl}:${q.toLowerCase()}`, async () => {
+    const out: SearchAll = { top: null, artists: [], albums: [], playlists: [] }
+    if (!q) return out
+    const j = await call('search', { query: q })
+    const sections: any[] = j.contents?.tabbedSearchResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? []
+    for (const s of sections) {
+      const card = s.musicCardShelfRenderer
+      const cardId = browseId(card?.title?.runs?.[0])
+      if (card && cardId) {
+        out.top = { ...toCollection(card), id: cardId, title: text(card.title) }
+        continue
+      }
+      for (const c of s.itemSectionRenderer?.contents ?? s.musicShelfRenderer?.contents ?? []) {
+        const it = c.musicResponsiveListItemRenderer
+        const type = it && pageType(it)
+        if (type === 'MUSIC_PAGE_TYPE_ARTIST') out.artists.push(toCollection(it))
+        else if (type === 'MUSIC_PAGE_TYPE_ALBUM') out.albums.push(toCollection(it))
+        else if (type === 'MUSIC_PAGE_TYPE_PLAYLIST') out.playlists.push(toCollection(it))
+      }
+    }
+    return out
+  })
+}
+
+export interface Mood { title: string; params: string; color: string }
+
+const moodsCache = cached<{ title: string; items: Mood[] }[]>(6 * 3600_000, 4)
+export function moods() {
+  return moodsCache(`${client.hl}:${client.gl}`, async () => {
+    const j = await call('browse', { browseId: 'FEmusic_moods_and_genres' })
+    const grids: any[] = j.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? []
+    return grids.map((g) => ({
+      title: text(g.gridRenderer?.header?.gridHeaderRenderer?.title),
+      items: (g.gridRenderer?.items ?? []).map((i: any) => i.musicNavigationButtonRenderer).filter(Boolean).map((b: any) => ({
+        title: text(b.buttonText),
+        params: b.clickCommand?.browseEndpoint?.params ?? '',
+        color: `#${((Number(b.solid?.leftStripeColor) || 0x2a5bf0) & 0xffffff).toString(16).padStart(6, '0')}`,
+      })),
+    })).filter((g) => g.items.length)
+  })
+}
+
+const moodCache = cached<Shelf[]>(30 * 60_000, 60)
+export function mood(params: string): Promise<Shelf[]> {
+  return moodCache(`${client.hl}:${params}`, async () => {
+    const j = await call('browse', { browseId: 'FEmusic_moods_and_genres_category', params })
+    const sections: any[] = j.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? []
+    return sections.map((s) => {
+      if (s.musicCarouselShelfRenderer) return parseShelf(s.musicCarouselShelfRenderer)
+      const grid = s.gridRenderer
+      return grid ? parseShelf({ header: { musicCarouselShelfBasicHeaderRenderer: { title: grid.header?.gridHeaderRenderer?.title } }, contents: grid.items }) : null
+    }).filter(notNull)
+  })
+}
+
 const artistCache = cached<ArtistPage>(30 * 60_000, 50)
 export function artist(id: string): Promise<ArtistPage> {
   return artistCache(`${client.hl}:${id}`, async () => {

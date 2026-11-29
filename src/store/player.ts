@@ -1,6 +1,6 @@
 import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
-import type { Track, Playlist, Settings, RepeatMode, StreamMeta, View, Shelf, UpdateState, DownloadState } from '../types'
+import type { Track, Playlist, Settings, RepeatMode, StreamMeta, View, Shelf, UpdateState, DownloadState, FollowedArtist } from '../types'
 import type { Play } from '../audio/insights'
 import { tr } from '../i18n'
 import { fileStorage } from './storage'
@@ -55,6 +55,38 @@ export const weeklyAtom = persist<{ week: string; tracks: Track[] } | null>('wee
 export const recordPlayAtom = atom(null, (get, set, play: Play) => {
   set(playsAtom, [...get(playsAtom), play].slice(-5000))
 })
+
+export const followedAtom = persist<FollowedArtist[]>('followed', [])
+/** Release ids already seen per followed artist, so only new ones trigger a notification. */
+export const seenReleasesAtom = persist<Record<string, string[]>>('seenReleases', {})
+
+export const toggleFollowAtom = atom(null, (get, set, artist: FollowedArtist) => {
+  const list = get(followedAtom)
+  const has = list.some((a) => a.id === artist.id)
+  set(followedAtom, has ? list.filter((a) => a.id !== artist.id) : [artist, ...list])
+  set(showToastAtom, tr(has ? 'fol.unfollowed' : 'fol.followed', { a: artist.name }))
+})
+
+// Drag & drop reordering.
+const move = <T,>(arr: T[], from: number, to: number) => {
+  const a = [...arr]
+  const [x] = a.splice(from, 1)
+  a.splice(to, 0, x)
+  return a
+}
+export const movePlaylistTrackAtom = atom(null, (get, set, { id, from, to }: { id: string; from: number; to: number }) => {
+  set(playlistsAtom, get(playlistsAtom).map((p) => (p.id === id ? { ...p, tracks: move(p.tracks, from, to) } : p)))
+})
+export const moveQueuedAtom = atom(null, (get, set, { from, to }: { from: number; to: number }) => {
+  set(userQueueAtom, move(get(userQueueAtom), from, to))
+})
+export const moveUpcomingAtom = atom(null, (get, set, { from, to }: { from: number; to: number }) => {
+  const c = get(contextAtom)
+  if (from <= c.index || to <= c.index) return
+  set(contextAtom, { ...c, tracks: move(c.tracks, from, to) })
+})
+
+export const nowPlayingOpenAtom = atom(false)
 
 // --- downloads & sleep timer (session) ---
 export const downloadsAtom = atom<Record<string, DownloadState>>({})

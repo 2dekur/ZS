@@ -1,5 +1,5 @@
 // Listening insights: ZS Wrapped stats and smart playlists, computed from the local play log. Pure, testable.
-import type { Track } from '../types'
+import type { Track, Collection, FollowedArtist } from '../types'
 
 export interface Play extends Track { at: number; secs: number }
 
@@ -87,6 +87,38 @@ export function discoverySeeds(log: Play[], liked: Track[], now: number): Track[
   const s = summarize(log, now - 14 * DAY)
   const seeds = s.artists.slice(0, 5).map((a) => s.tracks.find((t) => t.track.artist.split(',')[0].trim() === a.name)?.track).filter((t): t is Track => !!t)
   return seeds.length ? seeds : liked.slice(0, 5)
+}
+
+/** ZS Mix seeds: one per top artist of the last 30 days (their most played song), topped up from likes and recents. */
+export function zsMixSeeds(log: Play[], liked: Track[], recent: Track[], now: number, count = 6): Track[] {
+  const s = summarize(log, now - 30 * DAY)
+  const seeds: Track[] = []
+  const artists = new Set<string>()
+  const add = (t: Track | undefined) => {
+    const a = t?.artist.split(',')[0].trim().toLowerCase()
+    if (!t || !a || artists.has(a) || seeds.length >= count) return
+    artists.add(a)
+    seeds.push(t)
+  }
+  for (const a of s.artists) add(s.tracks.find((x) => x.track.artist.split(',')[0].trim() === a.name)?.track)
+  for (const t of [...liked, ...recent]) add(t)
+  return seeds
+}
+
+export interface Release extends Collection { artist: FollowedArtist; year: number }
+
+/** Returns what is new since last time and the updated "seen" map. An artist's first check only records. */
+export function diffReleases(releases: Release[], followed: FollowedArtist[], seen: Record<string, string[]>) {
+  const next = { ...seen }
+  const fresh: Release[] = []
+  for (const a of followed) {
+    const mine = releases.filter((r) => r.artist.id === a.id)
+    if (!mine.length) continue
+    const known = seen[a.id]
+    if (known) fresh.push(...mine.filter((r) => !known.includes(r.id)))
+    next[a.id] = [...new Set([...(known ?? []), ...mine.map((r) => r.id)])].slice(-300)
+  }
+  return { fresh, seen: next }
 }
 
 export function isoWeek(now: number): string {

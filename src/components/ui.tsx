@@ -106,6 +106,67 @@ export function ArtistLink({ track, className = 'text-xs text-zs-muted truncate'
   )
 }
 
+// --- drag & drop: rows carry the track (drop on a playlist / Liked) and their list + index (reorder in place) ---
+export const DRAG_TRACK = 'application/x-zs-track'
+let dragging: { group: string; index: number } | null = null
+
+export function dragProps(track: Track, group: string, index: number) {
+  return {
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      dragging = { group, index }
+      e.dataTransfer.setData(DRAG_TRACK, JSON.stringify(track))
+      e.dataTransfer.effectAllowed = 'copyMove'
+    },
+    onDragEnd: () => { dragging = null },
+  }
+}
+
+/** Reorder rows of one list; `over` is the row a drop would land on (for the indicator). */
+export function useReorder(group: string, onMove?: (from: number, to: number) => void) {
+  const [over, setOver] = useState<number | null>(null)
+  const props = (index: number) => onMove ? {
+    onDragOver: (e: React.DragEvent) => {
+      if (dragging?.group !== group) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      setOver(index)
+    },
+    onDragLeave: () => setOver((o) => (o === index ? null : o)),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setOver(null)
+      if (dragging?.group === group && dragging.index !== index) onMove(dragging.index, index)
+    },
+  } : {}
+  return { over, props }
+}
+
+/** A target that accepts a dragged track (sidebar playlists, Liked songs). */
+export function trackDrop(onTrack: (track: Track) => void, setOver?: (on: boolean) => void) {
+  return {
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG_TRACK)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+      setOver?.(true)
+    },
+    onDragLeave: () => setOver?.(false),
+    onDrop: (e: React.DragEvent) => {
+      setOver?.(false)
+      const raw = e.dataTransfer.getData(DRAG_TRACK)
+      if (!raw) return
+      e.preventDefault()
+      try { onTrack(JSON.parse(raw)) } catch { /* not ours */ }
+    },
+  }
+}
+
+// YouTube Music's own playlists carry its logo in the top-left corner: zoom from the bottom-right to crop it out.
+export const isYtEditorial = (id: string) => /^(VL)?RDCLAK/.test(id)
+export const cleanSubtitle = (s: string) => s.replace(/^YouTube Music\s*•\s*/, '')
+
 export function Skeleton({ className = '' }: { className?: string }) {
   return <div className={`skeleton rounded-xl ${className}`} />
 }

@@ -1,7 +1,7 @@
 import { useSetAtom } from 'jotai'
 import { Play } from 'lucide-react'
 import { navigateAtom } from '../store/player'
-import { Cover, useOpenMenu } from './ui'
+import { Cover, useOpenMenu, isYtEditorial, cleanSubtitle } from './ui'
 import { useT } from '../i18n'
 import type { Track, Collection } from '../types'
 
@@ -48,10 +48,12 @@ export function CollectionCard({ item }: { item: Collection }) {
       onClick={() => navigate(artist ? { kind: 'artist', id: item.id } : { kind: 'collection', id: item.id })}
     >
       <div className={`relative mb-2 overflow-hidden ${artist ? 'rounded-full' : 'rounded-xl'}`}>
-        <Cover src={item.thumbnail} size={320} className="cover-zoom w-full aspect-square" rounded={artist ? 'rounded-full' : 'rounded-xl'} />
+        <div className={isYtEditorial(item.id) ? 'yt-crop' : ''}>
+          <Cover src={item.thumbnail} size={320} className="cover-zoom w-full aspect-square" rounded={artist ? 'rounded-full' : 'rounded-xl'} />
+        </div>
       </div>
       <div className="text-sm text-zs-text truncate hl">{item.title}</div>
-      <div className="text-xs text-zs-muted line-clamp-2">{item.subtitle}</div>
+      <div className="text-xs text-zs-muted line-clamp-2">{cleanSubtitle(item.subtitle)}</div>
     </div>
   )
 }

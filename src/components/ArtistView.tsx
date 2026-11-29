@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useSetAtom } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { Play, Shuffle, Radio } from 'lucide-react'
-import { playContextAtom, playMixAtom, shuffleAtom, navigateAtom, showToastAtom } from '../store/player'
+import { playContextAtom, playMixAtom, shuffleAtom, navigateAtom, showToastAtom, toggleFollowAtom, followedAtom } from '../store/player'
 import TrackList from './TrackList'
 import { TrackCard, CollectionCard, Row } from './Cards'
 import { Cover, IconBtn, Skeleton } from './ui'
@@ -18,6 +18,8 @@ export default function ArtistView({ id }: { id: string }) {
   const setShuffle = useSetAtom(shuffleAtom)
   const navigate = useSetAtom(navigateAtom)
   const toast = useSetAtom(showToastAtom)
+  const toggleFollow = useSetAtom(toggleFollowAtom)
+  const following = useAtomValue(followedAtom).some((a) => a.id === id)
   const t = useT()
 
   useEffect(() => {
@@ -82,6 +84,13 @@ export default function ArtistView({ id }: { id: string }) {
         <IconBtn title={t('artist.radio')} onClick={startRadio} className="w-10 h-10">
           <Radio className="w-6 h-6" />
         </IconBtn>
+        <button
+          type="button"
+          onClick={() => toggleFollow({ id, name: page.name, thumbnail: page.thumbnail })}
+          className={`chip h-9 px-5 text-sm font-semibold ${following ? 'on' : ''}`}
+        >
+          {t(following ? 'fol.following' : 'fol.follow')}
+        </button>
       </div>
 
       {page.topSongs.length > 0 && (

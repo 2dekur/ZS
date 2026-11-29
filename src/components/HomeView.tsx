@@ -3,6 +3,7 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { recentAtom, playContextAtom, playMixAtom, homeCacheAtom, settingsAtom } from '../store/player'
 import { buildMixFor } from '../audio/controller'
 import { TrackCard, CollectionCard, Row } from './Cards'
+import { ZsMixRow } from './ZsMix'
 import { Cover, Skeleton } from './ui'
 import { useT, langAtom, type Key } from '../i18n'
 import type { Track } from '../types'
@@ -73,6 +74,8 @@ export default function HomeView() {
           ))}
         </div>
       )}
+
+      <ZsMixRow />
 
       {mix.length > 0 && (
         <Row title={t('home.mix')}>

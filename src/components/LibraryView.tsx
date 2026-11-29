@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { Heart, Plus, Import, LoaderCircle, CircleArrowDown } from 'lucide-react'
+import { Heart, Plus, Import, LoaderCircle, CircleArrowDown, History } from 'lucide-react'
 import { likedAtom, playlistsAtom, navigateAtom, createPlaylistAtom, showToastAtom, downloadsAtom } from '../store/player'
 import { SmartCover } from './InsightsViews'
 import { Cover } from './ui'
@@ -136,6 +136,13 @@ export default function LibraryView() {
           </div>
           <div className="text-sm text-zs-text truncate hl">{t('nav.downloads')}</div>
           <div className="text-xs text-zs-muted">{t('lib.songs', { n: downloaded })}</div>
+        </button>
+        <button type="button" onClick={() => navigate({ kind: 'history' })} className="card lift group p-2.5 rounded-2xl text-left">
+          <div className="w-full aspect-square mb-2 rounded-2xl flex items-center justify-center border border-white/10" style={{ background: 'linear-gradient(135deg, #2d3f8f, #0d1d55)' }}>
+            <History className="w-10 h-10 text-white" />
+          </div>
+          <div className="text-sm text-zs-text truncate hl">{t('hist.title')}</div>
+          <div className="text-xs text-zs-muted line-clamp-2">{t('hist.desc')}</div>
         </button>
       </div>
       {importing && <ImportDialog onClose={() => setImporting(false)} />}

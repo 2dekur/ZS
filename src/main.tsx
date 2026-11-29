@@ -4,6 +4,7 @@ import { getDefaultStore } from 'jotai'
 import App from './App'
 import MiniPlayer from './components/MiniPlayer'
 import { startController } from './audio/controller'
+import { startReleaseWatch } from './audio/releases'
 import { appInfoAtom, updateStateAtom } from './store/player'
 import { langAtom } from './i18n'
 import './styles/global.css'
@@ -25,6 +26,7 @@ window.zsound.appInfo().then((info) => {
 if (!mini) {
   window.zsound.onUpdate((s) => store.set(updateStateAtom, s))
   startController()
+  startReleaseWatch()
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

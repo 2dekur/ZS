@@ -5,7 +5,7 @@ import {
   currentTrackAtom, isPlayingAtom, isBufferingAtom, streamMetaAtom, playTokenAtom, settingsAtom,
   volumeAtom, mutedAtom, repeatAtom, nextAtom, prevAtom, appendContextAtom, pushRecentAtom, showToastAtom,
   contextAtom, upcomingAtom, likedAtom, recentAtom, skipsAtom, recordSkipAtom, navigateAtom,
-  recordPlayAtom, sleepAtom, downloadsAtom,
+  recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
 import type { Track } from '../types'
@@ -272,6 +272,7 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === 'ArrowRight') seek(el().currentTime + 5)
   else if (e.key === 'ArrowLeft') seek(el().currentTime - 5)
   else if (e.key.toLowerCase() === 'm') store.set(mutedAtom, (m) => !m)
+  else if (e.key.toLowerCase() === 'f' && !ctrl && store.get(currentTrackAtom)) store.set(nowPlayingOpenAtom, (o) => !o)
   else return
   e.preventDefault()
 }

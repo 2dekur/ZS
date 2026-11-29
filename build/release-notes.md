@@ -1,6 +1,9 @@
-- Téléchargements hors ligne : titres, albums, playlists et titres likés, chiffrés, lisibles uniquement dans Zsound
-- ZS Wrapped : tes minutes d'écoute, artistes et titres préférés, ton heure préférée, image à partager
-- Playlists intelligentes : En boucle, Favoris oubliés, Découvertes de la semaine (renouvelées chaque lundi)
-- Minuterie de sommeil (15 à 60 min ou fin du titre, avec fondu) et vitesse de lecture
-- Lancement au démarrage de Windows (dans la zone de notification)
-- Raccourcis globaux : Ctrl+Alt+Espace, Ctrl+Alt+flèches, même en arrière-plan
+- ZS Mix : jusqu'à 6 mix par jour faits par l'algorithme ZS, un par artiste que tu écoutes le plus, avec le logo Zsound
+- Recherche complète : onglets Tout, Titres, Artistes, Albums, Playlists
+- Humeurs et genres : explore la musique par ambiance depuis la page Rechercher
+- Suivre des artistes : nouvelles sorties regroupées et notification Windows quand un artiste suivi sort un titre
+- Glisser-déposer : réorganise tes playlists et ta file d'attente, dépose un titre sur une playlist ou sur tes Titres likés
+- Plein écran : grande pochette, contrôles et paroles synchronisées (touche F)
+- Historique d'écoute jour par jour
+- Sauvegarde : exporte et restaure tes likes, playlists, artistes suivis, historique et réglages
+- Les pochettes des playlists éditoriales n'affichent plus le logo YouTube Music

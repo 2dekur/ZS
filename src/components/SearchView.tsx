@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAtom, useSetAtom } from 'jotai'
 import { Search, X, Play, LoaderCircle } from 'lucide-react'
-import { searchQueryAtom, searchResultsAtom, isSearchingAtom, playMixAtom } from '../store/player'
+import { searchQueryAtom, searchResultsAtom, isSearchingAtom, playMixAtom, navigateAtom } from '../store/player'
 import TrackList from './TrackList'
-import { Cover } from './ui'
+import { CollectionCard, Row } from './Cards'
+import { MoodGrid } from './DiscoverViews'
+import { Cover, Skeleton, cleanSubtitle } from './ui'
 import { useT } from '../i18n'
+import type { Collection, SearchAll, SearchKind } from '../types'
 
-const BROWSE = ['Hits 2026', 'Rap FR', 'Afro', 'Drill', 'Pop', 'R&B', 'Chill', 'Workout', 'Lo-fi', 'Rock', 'Électro', 'Jazz']
+const TABS = ['all', 'songs', 'artists', 'albums', 'playlists'] as const
+type Tab = (typeof TABS)[number]
+
+const BROWSE =['Hits 2026', 'Rap FR', 'Afro', 'Drill', 'Pop', 'R&B', 'Chill', 'Workout', 'Lo-fi', 'Rock', 'Électro', 'Jazz']
 
 export default function SearchView() {
   const [query, setQuery] = useAtom(searchQueryAtom)
@@ -18,12 +24,29 @@ export default function SearchView() {
   const [cursor, setCursor] = useState(-1)
   const req = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<Tab>('all')
+  const [all, setAll] = useState<SearchAll | null>(null)
+  const [kind, setKind] = useState<{ key: string; items: Collection[] } | null>(null)
+  const navigate = useSetAtom(navigateAtom)
   const t = useT()
+
+  const loadKind = (q: string, k: SearchKind) => {
+    const key = `${k}:${q}`
+    window.zsound.searchKind(q, k).then((items) => setKind((cur) => (q === queryRef.current ? { key, items } : cur))).catch(() => {})
+  }
+  const queryRef = useRef(query)
+  queryRef.current = query
+  const pickTab = (k: Tab) => {
+    setTab(k)
+    if (k !== 'all' && k !== 'songs' && query.trim() && kind?.key !== `${k}:${query}`) loadKind(query, k)
+  }
 
   const run = (q: string) => {
     const id = ++req.current
-    if (!q.trim()) { setResults([]); setBusy(false); return }
+    if (!q.trim()) { setResults([]); setAll(null); setBusy(false); return }
     setBusy(true)
+    window.zsound.searchAll(q).then((a) => { if (id === req.current) setAll(a) }).catch(() => {})
+    if (tab !== 'all' && tab !== 'songs') loadKind(q, tab)
     window.zsound.search(q)
       .then((r) => {
         if (id !== req.current) return
@@ -68,6 +91,8 @@ export default function SearchView() {
   }
 
   const top = results[0]
+  // YouTube's top card (artist or album) when it has one; otherwise the first song.
+  const topItem = all?.top && /^(UC|MPRE)/.test(all.top.id) ? all.top : null
 
   return (
     <div className="p-6 view-in">
@@ -113,42 +138,84 @@ export default function SearchView() {
       </div>
 
       {!query.trim() && (
-        <section>
-          <h2 className="text-xl font-semibold text-zs-text mb-3">{t('search.browse')}</h2>
-          <div className="grid grid-cols-3 xl:grid-cols-4 gap-3">
-            {BROWSE.map((g, i) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => pick(g)}
-                className="lift h-24 rounded-2xl p-4 text-left text-lg font-semibold text-white border border-white/10"
-                style={{ background: `linear-gradient(135deg, hsl(${(i * 23 + 205) % 360} 62% 34%), hsl(${(i * 23 + 235) % 360} 55% 14%))` }}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
-        </section>
+        <MoodGrid
+          fallback={
+            <section>
+              <h2 className="text-xl font-semibold text-zs-text mb-3">{t('search.browse')}</h2>
+              <div className="grid grid-cols-3 xl:grid-cols-4 gap-3">
+                {BROWSE.map((g, i) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => pick(g)}
+                    className="lift h-24 rounded-2xl p-4 text-left text-lg font-semibold text-white border border-white/10"
+                    style={{ background: `linear-gradient(135deg, hsl(${(i * 23 + 205) % 360} 62% 34%), hsl(${(i * 23 + 235) % 360} 55% 14%))` }}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            </section>
+          }
+        />
       )}
 
-      {top && query.trim() && (
-        <div className="grid grid-cols-1 2xl:grid-cols-[22rem_minmax(0,1fr)] gap-6">
-          <section>
-            <h2 className="text-xl font-semibold text-zs-text mb-3">{t('search.top')}</h2>
-            <div className="glass lift group relative p-5 cursor-pointer max-w-md" onClick={() => playMix(top)}>
-              <Cover src={top.thumbnail} size={240} className="w-24 h-24 mb-4" rounded="rounded-xl" />
-              <div className="text-2xl font-semibold text-zs-text truncate">{top.title}</div>
-              <div className="text-sm text-zs-muted truncate mt-1">{top.artist}{top.album ? ` · ${top.album}` : ''}</div>
-              <span className="btn-primary absolute right-5 bottom-5 w-12 h-12 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all">
-                <Play className="w-5 h-5 ml-0.5" fill="currentColor" />
-              </span>
-            </div>
-          </section>
-          <section className="min-w-0">
-            <h2 className="text-xl font-semibold text-zs-text mb-3">{t('search.songs')}</h2>
-            <TrackList tracks={results} showAlbum={false} onPlay={(i) => playMix(results[i])} />
-          </section>
+      {query.trim() && (
+        <div className="flex gap-2 mb-6" role="tablist">
+          {TABS.map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => pickTab(k)} className={`chip h-8 px-4 text-sm ${tab === k ? 'on' : ''}`}>
+              {t(`search.tab.${k}` as const)}
+            </button>
+          ))}
         </div>
+      )}
+
+      {tab === 'all' && query.trim() && (top || topItem) && (
+        <div className="space-y-8">
+          <div className="grid grid-cols-1 2xl:grid-cols-[22rem_minmax(0,1fr)] gap-6">
+            <section>
+              <h2 className="text-xl font-semibold text-zs-text mb-3">{t('search.top')}</h2>
+              {topItem ? (
+                <div
+                  className="glass lift group relative p-5 cursor-pointer max-w-md"
+                  onClick={() => navigate(topItem.id.startsWith('UC') ? { kind: 'artist', id: topItem.id } : { kind: 'collection', id: topItem.id })}
+                >
+                  <Cover src={topItem.thumbnail} size={240} className="w-24 h-24 mb-4" rounded={topItem.id.startsWith('UC') ? 'rounded-full' : 'rounded-xl'} />
+                  <div className="text-2xl font-semibold text-zs-text truncate">{topItem.title}</div>
+                  <div className="text-sm text-zs-muted truncate mt-1">{cleanSubtitle(topItem.subtitle)}</div>
+                </div>
+              ) : top && (
+                <div className="glass lift group relative p-5 cursor-pointer max-w-md" onClick={() => playMix(top)}>
+                  <Cover src={top.thumbnail} size={240} className="w-24 h-24 mb-4" rounded="rounded-xl" />
+                  <div className="text-2xl font-semibold text-zs-text truncate">{top.title}</div>
+                  <div className="text-sm text-zs-muted truncate mt-1">{top.artist}{top.album ? ` · ${top.album}` : ''}</div>
+                  <span className="btn-primary absolute right-5 bottom-5 w-12 h-12 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all">
+                    <Play className="w-5 h-5 ml-0.5" fill="currentColor" />
+                  </span>
+                </div>
+              )}
+            </section>
+            <section className="min-w-0">
+              <h2 className="text-xl font-semibold text-zs-text mb-3">{t('search.songs')}</h2>
+              <TrackList tracks={results.slice(0, 5)} showAlbum={false} onPlay={(i) => playMix(results[i])} />
+            </section>
+          </div>
+          {all && ([['artists', all.artists], ['albums', all.albums], ['playlists', all.playlists]] as const).map(([k, items]) => items.length > 0 && (
+            <Row key={k} title={t(`search.tab.${k}`)}>
+              {items.map((c) => <CollectionCard key={c.id} item={c} />)}
+            </Row>
+          ))}
+        </div>
+      )}
+
+      {tab === 'songs' && query.trim() && results.length > 0 && (
+        <TrackList tracks={results} showAlbum onPlay={(i) => playMix(results[i])} />
+      )}
+
+      {tab !== 'all' && tab !== 'songs' && query.trim() && (
+        kind?.key === `${tab}:${query}`
+          ? <div className="flex flex-wrap gap-1 -mx-1">{kind.items.map((c) => <CollectionCard key={c.id} item={c} />)}</div>
+          : <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-52" />)}</div>
       )}
 
       {!busy && query.trim() && results.length === 0 && (

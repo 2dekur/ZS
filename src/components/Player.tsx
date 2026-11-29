@@ -2,19 +2,19 @@ import { useEffect, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import {
   Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Volume2, Volume1, VolumeX,
-  ListMusic, MicVocal, LoaderCircle, Sparkles, PictureInPicture2, Moon,
+  ListMusic, MicVocal, LoaderCircle, Sparkles, PictureInPicture2, Moon, Maximize2,
 } from 'lucide-react'
 import {
   currentTrackAtom, isPlayingAtom, isBufferingAtom, volumeAtom, mutedAtom, shuffleAtom, repeatAtom,
   toggleShuffleAtom, cycleRepeatAtom, likedIdsAtom, toggleLikeAtom, panelAtom, streamMetaAtom, navigateAtom,
-  sleepAtom, settingsAtom, showToastAtom,
+  sleepAtom, settingsAtom, showToastAtom, nowPlayingOpenAtom,
 } from '../store/player'
 import { events, current } from '../audio/engine'
 import { next, previous, seek } from '../audio/controller'
 import { Cover, IconBtn, formatTime, useOpenMenu, ArtistLink } from './ui'
 import { useT } from '../i18n'
 
-function Seekbar() {
+export function Seekbar() {
   const [time, setTime] = useState(current().currentTime)
   const [duration, setDuration] = useState(current().duration || 0)
   const [buffered, setBuffered] = useState(0)
@@ -148,6 +148,7 @@ export default function Player() {
   const toggleLike = useSetAtom(toggleLikeAtom)
   const [panel, setPanel] = useAtom(panelAtom)
   const navigate = useSetAtom(navigateAtom)
+  const setNowPlaying = useSetAtom(nowPlayingOpenAtom)
   const openMenu = useOpenMenu()
   const t = useT()
 
@@ -215,6 +216,9 @@ export default function Player() {
         <SleepMenu />
         <IconBtn title={t('player.mini')} onClick={() => window.zsound.toggleMini()} className="w-8 h-8">
           <PictureInPicture2 className="w-4 h-4" />
+        </IconBtn>
+        <IconBtn title={`${t('np.open')} (F)`} disabled={!track} onClick={() => setNowPlaying(true)} className="w-8 h-8">
+          <Maximize2 className="w-4 h-4" />
         </IconBtn>
         <IconBtn title={t('player.queue')} active={panel === 'queue'} onClick={() => setPanel(panel === 'queue' ? 'none' : 'queue')} className="w-8 h-8">
           <ListMusic className="w-4 h-4" />

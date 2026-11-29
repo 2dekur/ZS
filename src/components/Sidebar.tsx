@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { House, Search, Library, Settings, Plus, Heart, ChartNoAxesColumn } from 'lucide-react'
-import { viewAtom, navigateAtom, playlistsAtom, likedAtom, createPlaylistAtom } from '../store/player'
-import { Cover } from './ui'
+import { House, Search, Library, Settings, Plus, Heart, ChartNoAxesColumn, Bell } from 'lucide-react'
+import {
+  viewAtom, navigateAtom, playlistsAtom, likedAtom, likedIdsAtom, createPlaylistAtom, addToPlaylistAtom, toggleLikeAtom, showToastAtom,
+} from '../store/player'
+import { Cover, trackDrop } from './ui'
 import { useT } from '../i18n'
 import type { View } from '../types'
 
@@ -9,6 +12,7 @@ const NAV = [
   { kind: 'home', key: 'nav.home', Icon: House },
   { kind: 'search', key: 'nav.search', Icon: Search },
   { kind: 'library', key: 'nav.library', Icon: Library },
+  { kind: 'releases', key: 'nav.releases', Icon: Bell },
   { kind: 'stats', key: 'nav.stats', Icon: ChartNoAxesColumn },
 ] as const
 
@@ -17,9 +21,15 @@ export default function Sidebar() {
   const navigate = useSetAtom(navigateAtom)
   const playlists = useAtomValue(playlistsAtom)
   const liked = useAtomValue(likedAtom)
+  const likedIds = useAtomValue(likedIdsAtom)
   const createPlaylist = useSetAtom(createPlaylistAtom)
+  const addToPlaylist = useSetAtom(addToPlaylistAtom)
+  const toggleLike = useSetAtom(toggleLikeAtom)
+  const toast = useSetAtom(showToastAtom)
+  const [over, setOver] = useState<string | null>(null)
   const t = useT()
   const is = (v: View) => JSON.stringify(v) === JSON.stringify(view)
+  const hover = (key: string) => (on: boolean) => setOver((o) => (on ? key : o === key ? null : o))
 
   const newPlaylist = () => {
     const id = createPlaylist({ name: t('lib.myPlaylist', { n: playlists.length + 1 }) })
@@ -43,7 +53,12 @@ export default function Sidebar() {
       </div>
 
       <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col gap-0.5">
-        <button type="button" onClick={() => navigate({ kind: 'liked' })} className={`lib-item group ${is({ kind: 'liked' }) ? 'active' : ''}`}>
+        <button
+          type="button"
+          onClick={() => navigate({ kind: 'liked' })}
+          {...trackDrop((tr) => (likedIds.has(tr.id) ? toast(t('toast.alreadyLiked')) : toggleLike(tr)), hover('liked'))}
+          className={`lib-item group ${is({ kind: 'liked' }) ? 'active' : ''} ${over === 'liked' ? 'drop-on' : ''}`}
+        >
           <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg, #2a5bf0, #0f2a7a)' }}>
             <Heart className="w-4 h-4 text-white" fill="currentColor" />
           </div>
@@ -53,7 +68,13 @@ export default function Sidebar() {
           </div>
         </button>
         {playlists.map((p) => (
-          <button key={p.id} type="button" onClick={() => navigate({ kind: 'playlist', id: p.id })} className={`lib-item group ${is({ kind: 'playlist', id: p.id }) ? 'active' : ''}`}>
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => navigate({ kind: 'playlist', id: p.id })}
+            {...trackDrop((tr) => addToPlaylist({ id: p.id, track: tr }), hover(p.id))}
+            className={`lib-item group ${is({ kind: 'playlist', id: p.id }) ? 'active' : ''} ${over === p.id ? 'drop-on' : ''}`}
+          >
             <Cover src={p.tracks[0]?.thumbnail} size={96} className="w-9 h-9" rounded="rounded-lg" />
             <div className="min-w-0 text-left">
               <div className="text-sm text-zs-text truncate hl">{p.name}</div>

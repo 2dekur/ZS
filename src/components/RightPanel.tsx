@@ -3,20 +3,22 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { X } from 'lucide-react'
 import {
   panelAtom, contextAtom, userQueueAtom, currentTrackAtom, jumpQueueAtom, jumpContextAtom, removeQueuedAtom,
-  removeUpcomingAtom, clearQueueAtom, clearUpcomingAtom, settingsAtom,
+  removeUpcomingAtom, clearQueueAtom, clearUpcomingAtom, settingsAtom, moveQueuedAtom, moveUpcomingAtom,
 } from '../store/player'
 import { events, current as currentEl } from '../audio/engine'
 import { seek } from '../audio/controller'
-import { Cover, IconBtn, ArtistLink, useOpenMenu } from './ui'
+import { Cover, IconBtn, ArtistLink, useOpenMenu, dragProps, useReorder } from './ui'
 import { useT } from '../i18n'
 import type { LyricLine, Track } from '../types'
 
-function QueueRow({ track, onPlay, onRemove }: { track: Track; onPlay: () => void; onRemove: () => void }) {
+function QueueRow({ track, onPlay, onRemove, drag }: { track: Track; onPlay: () => void; onRemove: () => void; drag?: React.HTMLAttributes<HTMLDivElement> & { over?: boolean } }) {
   const openMenu = useOpenMenu()
   const t = useT()
+  const { over, ...dnd } = drag ?? {}
   return (
     <div
-      className="track-row group flex items-center gap-3 p-1.5 cursor-pointer"
+      {...dnd}
+      className={`track-row group flex items-center gap-3 p-1.5 cursor-pointer ${over ? 'drop-line' : ''}`}
       onClick={onPlay}
       onMouseEnter={() => window.zsound.prefetch(track.id)}
       onContextMenu={(e) => openMenu(e, track)}
@@ -54,6 +56,10 @@ function QueuePanel() {
   const clearQueue = useSetAtom(clearQueueAtom)
   const clearUpcoming = useSetAtom(clearUpcomingAtom)
   const autoplay = useAtomValue(settingsAtom).autoplay
+  const moveQueued = useSetAtom(moveQueuedAtom)
+  const moveUpcoming = useSetAtom(moveUpcomingAtom)
+  const queueDrop = useReorder('queue', (from, to) => moveQueued({ from, to }))
+  const upDrop = useReorder('upcoming', (from, to) => moveUpcoming({ from, to }))
   const t = useT()
   const upcoming = context.tracks.slice(context.index + 1)
 
@@ -77,7 +83,13 @@ function QueuePanel() {
           <SectionTitle title={t('queue.yours')} onClear={() => clearQueue()} />
           <div className="flex flex-col gap-0.5">
             {queue.map((tr, i) => (
-              <QueueRow key={`q-${tr.id}-${i}`} track={tr} onPlay={() => jumpQueue(i)} onRemove={() => removeQueued(i)} />
+              <QueueRow
+                key={`q-${tr.id}-${i}`}
+                track={tr}
+                onPlay={() => jumpQueue(i)}
+                onRemove={() => removeQueued(i)}
+                drag={{ ...dragProps(tr, 'queue', i), ...queueDrop.props(i), over: queueDrop.over === i }}
+              />
             ))}
           </div>
         </section>
@@ -92,7 +104,15 @@ function QueuePanel() {
         <div className="flex flex-col gap-0.5">
           {upcoming.map((tr, i) => {
             const pos = context.index + 1 + i
-            return <QueueRow key={`c-${tr.id}-${pos}`} track={tr} onPlay={() => jumpContext(pos)} onRemove={() => removeUpcoming(pos)} />
+            return (
+              <QueueRow
+                key={`c-${tr.id}-${pos}`}
+                track={tr}
+                onPlay={() => jumpContext(pos)}
+                onRemove={() => removeUpcoming(pos)}
+                drag={{ ...dragProps(tr, 'upcoming', pos), ...upDrop.props(pos), over: upDrop.over === pos }}
+              />
+            )
           })}
         </div>
       </section>
@@ -100,7 +120,7 @@ function QueuePanel() {
   )
 }
 
-function SyncedLyrics({ lines }: { lines: LyricLine[] }) {
+function SyncedLyrics({ lines, big }: { lines: LyricLine[]; big?: boolean }) {
   const [active, setActive] = useState(-1)
   const box = useRef<HTMLDivElement>(null)
 
@@ -134,7 +154,7 @@ function SyncedLyrics({ lines }: { lines: LyricLine[] }) {
           type="button"
           data-line={i}
           onClick={() => seek(l.time)}
-          className={`text-left text-[19px] leading-snug font-semibold ${
+          className={`text-left ${big ? 'text-[34px] leading-tight' : 'text-[19px] leading-snug'} font-semibold ${
             i === active ? 'text-zs-accent-light' : i < active ? 'text-zs-text/40 hover:text-zs-text/70' : 'text-zs-text/60 hover:text-zs-text'
           }`}
         >
@@ -145,7 +165,7 @@ function SyncedLyrics({ lines }: { lines: LyricLine[] }) {
   )
 }
 
-function LyricsPanel() {
+export function LyricsPanel({ big }: { big?: boolean }) {
   const track = useAtomValue(currentTrackAtom)
   const [state, setState] = useState<{ id: string; synced: LyricLine[] | null; text: string | null } | null>(null)
   const t = useT()
@@ -165,9 +185,9 @@ function LyricsPanel() {
 
   if (!track) return <p className="text-sm text-zs-muted">{t('lyrics.idle')}</p>
   if (!state) return <p className="text-sm text-zs-muted animate-pulse">{t('lyrics.loading')}</p>
-  if (state.synced) return <SyncedLyrics lines={state.synced} />
+  if (state.synced) return <SyncedLyrics lines={state.synced} big={big} />
   if (!state.text) return <p className="text-sm text-zs-muted">{t('lyrics.none')}</p>
-  return <p className="whitespace-pre-wrap text-[16px] leading-8 text-zs-text select-text fade-in">{state.text}</p>
+  return <p className={`whitespace-pre-wrap text-zs-text select-text fade-in ${big ? 'text-[22px] leading-10 py-[20vh]' : 'text-[16px] leading-8'}`}>{state.text}</p>
 }
 
 export default function RightPanel() {
