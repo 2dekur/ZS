@@ -1,11 +1,13 @@
 import { getDefaultStore } from 'jotai'
 import * as engine from './engine'
 import { buildMix, pickSeeds, primaryArtist, type Profile } from './algo'
+import { localDay } from './insights'
+import { analyze, edgesOf } from './edges'
 import {
   currentTrackAtom, isPlayingAtom, isBufferingAtom, streamMetaAtom, playTokenAtom, settingsAtom,
   volumeAtom, mutedAtom, repeatAtom, nextAtom, prevAtom, appendContextAtom, pushRecentAtom, showToastAtom,
   contextAtom, upcomingAtom, likedAtom, recentAtom, skipsAtom, recordSkipAtom, navigateAtom,
-  recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom,
+  recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom, autoMixAtom, playlistsAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
 import type { Track } from '../types'
@@ -19,6 +21,7 @@ let loadedQuality: string | null = null
 let recovered: string | null = null
 let mixing: string | null = null
 let handoffSeconds: number | null = null
+let goingBack = false
 let preloadTimer: ReturnType<typeof setTimeout> | undefined
 
 // Seconds actually listened to the current track, logged locally for ZS Wrapped and smart playlists.
@@ -162,7 +165,8 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
   loadedQuality = quality
   store.set(streamMetaAtom, null)
   if (handoff !== null && engine.has(t.id) && store.get(isPlayingAtom)) {
-    engine.handoff(handoff, t.id).catch(() => { engine.load(t.id, quality); playSafe() })
+    // Forward: the next song starts where its sound starts (silent intro skipped). Back: from the top.
+    engine.handoff(handoff, t.id, goingBack ? 0 : edgesOf(t.id)?.head ?? 0).catch(() => { engine.load(t.id, quality); playSafe() })
   } else {
     store.set(isBufferingAtom, true)
     engine.load(t.id, quality, startAt)
@@ -187,7 +191,9 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
 export function previous() {
   if (el().currentTime > 3) { el().currentTime = 0; return }
   handoffSeconds = 0 // instant when the previous track is still loaded on a deck
+  goingBack = true
   const went = store.set(prevAtom)
+  goingBack = false
   handoffSeconds = null
   if (!went) el().currentTime = 0
 }
@@ -225,6 +231,7 @@ async function onEnded() {
 }
 
 // Arms the next track on a free deck 2 s into the song (skip = instant switch), then crossfades into it at the end.
+// Smart transitions (edges.ts): a silent outro hands over as soon as the sound ends.
 function onTime() {
   const e = el()
   if (store.get(isPlayingAtom)) countListen()
@@ -233,15 +240,25 @@ function onTime() {
   if (!Number.isFinite(e.duration) || !store.get(isPlayingAtom) || store.get(repeatAtom) === 'one' || sleep.endOfTrack) return
   const left = e.duration - e.currentTime
   const fade = Math.min(12, Math.max(0, settings().crossfade ?? 0))
+  const cur = store.get(currentTrackAtom)
   const nxt = nextTrack()
   if (!nxt || (e.currentTime < 2 && left > fade + 12)) return
+  const quality = settings().quality
+  if (cur) analyze(cur.id, quality)
   if (!engine.has(nxt.id)) {
-    const quality = settings().quality
+    analyze(nxt.id, quality)
     engine.arm(nxt.id, quality)
     window.zsound.streamInfo(nxt.id, quality).then((m) => engine.setStreamMeta(nxt.id, m))
     return
   }
   if (left > fade + 12) return
+  // Silent outro: the song is over before its file is. Hand over when the sound really stops.
+  const edge = cur ? edgesOf(cur.id) : undefined
+  if (edge && edge.tail < edge.duration && e.currentTime >= edge.tail - fade && handoffSeconds === null) {
+    handoffSeconds = fade
+    if (!store.set(nextAtom)) handoffSeconds = null
+    return
+  }
   if (fade > 0 && left <= fade && handoffSeconds === null && e.duration > fade * 2) {
     handoffSeconds = fade
     if (!store.set(nextAtom)) handoffSeconds = null
@@ -306,6 +323,42 @@ function migrateLegacyQueue() {
   } catch { /* nothing to migrate */ }
 }
 
+// Taskbar thumbnail buttons: white glyphs drawn once here, shown by the main process (Windows).
+function sendThumbarIcons() {
+  const draw = (shape: (g: CanvasRenderingContext2D) => void) => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 32
+    const g = c.getContext('2d')!
+    g.fillStyle = '#ffffff'
+    shape(g)
+    return c.toDataURL('image/png')
+  }
+  const tri = (g: CanvasRenderingContext2D, x1: number, x2: number) => { g.beginPath(); g.moveTo(x1, 7); g.lineTo(x2, 16); g.lineTo(x1, 25); g.closePath(); g.fill() }
+  window.zsound.thumbarIcons({
+    previous: draw((g) => { g.fillRect(7, 7, 3, 18); tri(g, 25, 11) }),
+    play: draw((g) => tri(g, 10, 25)),
+    pause: draw((g) => { g.fillRect(9, 7, 5, 18); g.fillRect(18, 7, 5, 18) }),
+    next: draw((g) => { tri(g, 7, 21); g.fillRect(22, 7, 3, 18) }),
+  })
+}
+
+// Auto downloads: liked songs stay offline as you like them (the main process skips what is already saved).
+function autoDownloadLikes() {
+  if (!settings().autoDownload) return
+  const done = store.get(downloadsAtom)
+  const missing = store.get(likedAtom).filter((t) => !done[t.id])
+  if (missing.length) window.zsound.download(missing, settings().quality)
+}
+
+// Yesterday's automatic ZS Mix downloads go, unless you liked them or put them in a playlist.
+export function cleanAutoMixes() {
+  const auto = store.get(autoMixAtom)
+  if (!auto.ids.length || auto.day === localDay()) return
+  const keep = new Set([...store.get(likedAtom), ...store.get(playlistsAtom).flatMap((p) => p.tracks)].map((t) => t.id))
+  for (const id of auto.ids) if (!keep.has(id)) window.zsound.removeDownload(id)
+  store.set(autoMixAtom, { day: localDay(), ids: [] })
+}
+
 let started = false
 export function startController() {
   if (started) return
@@ -363,6 +416,10 @@ export function startController() {
   // Offline downloads: initial list, then live progress from the main process.
   window.zsound.downloads().then((list) => {
     store.set(downloadsAtom, (d) => ({ ...Object.fromEntries(list.map((x) => [x.track.id, { status: 'done' as const }])), ...d }))
+    cleanAutoMixes()
+    autoDownloadLikes()
+    store.sub(likedAtom, autoDownloadLikes)
+    store.sub(settingsAtom, autoDownloadLikes)
   })
   window.zsound.onDownloadState(({ id, ...s }) => {
     store.set(downloadsAtom, (d) => {
@@ -373,6 +430,7 @@ export function startController() {
     })
   })
   window.addEventListener('keydown', onKey)
+  requestIdleCallback(sendThumbarIcons, { timeout: 2000 })
 
   // After the first paint: build the audio graph and restore last session paused, already buffering so play is instant.
   requestIdleCallback(() => {

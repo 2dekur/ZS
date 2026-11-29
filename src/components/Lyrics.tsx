@@ -2,10 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAtom, useAtomValue } from 'jotai'
 import { Languages, ChevronDown, Check, Sparkles, LoaderCircle } from 'lucide-react'
-import { currentTrackAtom, settingsAtom } from '../store/player'
+import { currentTrackAtom, settingsAtom, isPlayingAtom } from '../store/player'
 import { events, current as currentEl } from '../audio/engine'
 import { seek } from '../audio/controller'
-import { transcribe, type AiStage } from '../audio/zsai'
+import { transcribe, collapseRepeats, type AiStage } from '../audio/zsai'
 import { useT } from '../i18n'
 import type { LyricLine, LyricsResult } from '../types'
 
@@ -72,13 +72,40 @@ export function TranslateMenu({ className = '' }: { className?: string }) {
   )
 }
 
+// Karaoke: the words of the line being sung light up one by one. With ZS AI timings each word lights exactly
+// when it is sung; otherwise the timing is spread over the line by length (lyrics only carry a start per line).
+function KaraokeLine({ text, start, next, words }: { text: string; start: number; next?: number; words?: { t: number; w: string }[] }) {
+  const [now, setNow] = useState(() => currentEl().currentTime)
+  useEffect(() => {
+    const on = () => setNow(currentEl().currentTime)
+    events.addEventListener('timeupdate', on)
+    return () => events.removeEventListener('timeupdate', on)
+  }, [])
+  if (words?.length) {
+    return <>{words.map((x, i) => <span key={i} className={x.t <= now + 0.1 ? 'kara-on' : undefined}>{x.w}{i < words.length - 1 ? ' ' : ''}</span>)}</>
+  }
+  const end = Math.min(next ?? Infinity, start + Math.max(1.2, text.length * 0.075))
+  const p = Math.min(1, Math.max(0, (now + 0.15 - start) / Math.max(0.5, end - start)))
+  let at = 0
+  return (
+    <>
+      {text.split(/(\s+)/).map((w, i) => {
+        const lit = at / text.length < p
+        at += w.length
+        return <span key={i} className={lit ? 'kara-on' : undefined}>{w}</span>
+      })}
+    </>
+  )
+}
+
 function SyncedLines({ lines, tr, big }: { lines: LyricLine[]; tr: string[] | null; big?: boolean }) {
   const [active, setActive] = useState(-1)
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const onTime = () => {
-      const now = currentEl().currentTime + 0.25
+      // A small lead so the line is on screen as it starts, not after.
+      const now = currentEl().currentTime + 0.15
       let i = lines.findIndex((l) => l.time > now) - 1
       if (i === -2) i = lines.length - 1
       setActive(i)
@@ -107,10 +134,10 @@ function SyncedLines({ lines, tr, big }: { lines: LyricLine[]; tr: string[] | nu
           data-line={i}
           onClick={() => seek(l.time)}
           className={`text-left font-semibold ${big ? 'text-[34px] leading-tight' : 'text-[19px] leading-snug'} ${
-            i === active ? 'text-zs-accent-light' : i < active ? 'text-zs-text/40 hover:text-zs-text/70' : 'text-zs-text/60 hover:text-zs-text'
+            i === active ? 'text-zs-text/55' : i < active ? 'text-zs-text/40 hover:text-zs-text/70' : 'text-zs-text/60 hover:text-zs-text'
           }`}
         >
-          {l.text || '♪'}
+          {i === active && l.text ? <KaraokeLine text={l.text} start={l.time} next={lines[i + 1]?.time} words={l.words} /> : l.text || '♪'}
           {tr?.[i] && <span className={`block font-medium mt-1 ${big ? 'text-[20px]' : 'text-[14px]'} ${i === active ? 'text-zs-text/85' : 'text-zs-text/45'}`}>{tr[i]}</span>}
         </button>
       ))}
@@ -118,47 +145,100 @@ function SyncedLines({ lines, tr, big }: { lines: LyricLine[]; tr: string[] | nu
   )
 }
 
+// Languages ZS AI can be told to listen in (Whisper's): the translation list minus the ones Whisper doesn't know.
+const AI_LANGS = LYRIC_LANGS.filter(([c]) => c !== 'bm' && c !== 'wo').map(([c, n]) => [c.split('-')[0], n] as const)
+
+// The language a user picked for an artist's ZS AI lyrics is reused for that artist's other songs
+// (Whisper often mistakes Dutch or German rap over a beat for another language).
+const AI_LANG_KEY = 'zs.aiLang'
+const mainArtist = (a: string) => a.split(',')[0].trim().toLowerCase()
+function artistLang(artist: string): string | undefined {
+  try { return JSON.parse(localStorage.getItem(AI_LANG_KEY) ?? '{}')[mainArtist(artist)] } catch { return undefined }
+}
+function rememberArtistLang(artist: string, lang: string) {
+  try {
+    const map = JSON.parse(localStorage.getItem(AI_LANG_KEY) ?? '{}')
+    map[mainArtist(artist)] = lang
+    localStorage.setItem(AI_LANG_KEY, JSON.stringify(map))
+  } catch { /* storage full or blocked: just not remembered */ }
+}
+
 export function LyricsView({ big }: { big?: boolean }) {
   const track = useAtomValue(currentTrackAtom)
-  const lang = useAtomValue(settingsAtom).lyricsLang ?? ''
+  const settings = useAtomValue(settingsAtom)
+  const lang = settings.lyricsLang ?? ''
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
   const [res, setRes] = useState<{ id: string; r: LyricsResult } | null>(null)
   const [ai, setAi] = useState<{ id: string; stage: AiStage | 'error'; pct?: number } | null>(null)
+  const [syncing, setSyncing] = useState<string | null>(null)
   const [tr, setTr] = useState<{ key: string; lines: string[] | null } | null>(null)
+  const live = useRef(0)
   const t = useT()
 
-  // Real lyrics first; nothing anywhere -> ZS AI writes them (only while lyrics are on screen, once per song).
+  // ZS AI writes lyrics nobody has (only while lyrics are on screen, once per song; `language` when the user picks it).
+  const write = (id: string, token: number, language?: string) => {
+    setAi({ id, stage: 'listen' })
+    transcribe(id, (stage, pct) => { if (live.current === token) setAi({ id, stage, pct }) }, { language })
+      .then(({ lines, lang: l }) => {
+        if (live.current !== token) return
+        setAi(null)
+        setRes({ id, r: { synced: lines.length ? lines : null, plain: null, source: lines.length ? 'zsai' : null, lang: l, ai: 'written' } })
+      })
+      .catch(() => { if (live.current === token) setAi({ id, stage: 'error' }) })
+  }
+
+  // Real lyrics first. Plain ones show at once, then ZS AI syncs them word by word in the background.
   useEffect(() => {
     if (!track) return
-    let live = true
+    const token = ++live.current
     setRes(null)
     setAi(null)
+    setSyncing(null)
     window.zsound.getLyrics(track.id, { title: track.title, artist: track.artist, duration: track.duration })
       .then((r) => {
-        if (!live) return
-        setRes({ id: track.id, r })
-        if (r.source) return
-        setAi({ id: track.id, stage: 'listen' })
-        transcribe(track.id, (stage, pct) => { if (live) setAi({ id: track.id, stage, pct }) })
-          .then((lines) => {
-            if (!live) return
-            setAi(null)
-            setRes({ id: track.id, r: { synced: lines.length ? lines : null, plain: null, source: lines.length ? 'zsai' : null } })
-          })
-          .catch(() => { if (live) setAi({ id: track.id, stage: 'error' }) })
+        if (live.current !== token) return
+        // ZS AI lyrics saved by older versions may still hold Whisper loops: clean them on display.
+        setRes({ id: track.id, r: r.ai === 'written' && r.synced ? { ...r, synced: r.synced.map((l) => ({ ...l, text: collapseRepeats(l.text) })) } : r })
       })
-      .catch(() => { if (live) setRes({ id: track.id, r: { synced: null, plain: null, source: null } }) })
-    return () => { live = false }
+      .catch(() => { if (live.current === token) setRes({ id: track.id, r: { synced: null, plain: null, source: null } }) })
+    return () => { live.current++ }
   }, [track?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ZS AI only works while the song really plays: never on a paused song restored at launch. Once per song here.
+  const playing = useAtomValue(isPlayingAtom)
+  const started = useRef<string | null>(null)
+  useEffect(() => {
+    if (!playing || !track || res?.id !== track.id || started.current === track.id) return
+    const r = res.r
+    const token = live.current
+    if (r.plain && !r.synced) {
+      // Real lyrics: ZS AI syncs them word by word in the background, the plain text stays meanwhile.
+      started.current = track.id
+      setSyncing(track.id)
+      transcribe(track.id, () => {}, { language: r.lang ?? undefined, text: r.plain })
+        .then(({ lines, mode }) => {
+          if (live.current !== token || mode !== 'aligned' || !lines.length) return
+          setRes({ id: track.id, r: { ...r, synced: lines, plain: null, ai: 'aligned' } })
+        })
+        .catch(() => {}) // could not sync: the plain lyrics stay
+        .finally(() => { if (live.current === token) setSyncing(null) })
+    } else if (!r.source && settingsRef.current.zsAiAuto !== false) {
+      // No lyrics anywhere: ZS AI writes them (turned off in Settings: the button below instead).
+      started.current = track.id
+      write(track.id, token, artistLang(track.artist))
+    }
+  }, [playing, res, track?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const r = res?.id === track?.id ? res?.r : null
   const source = useMemo(() => (r?.synced ? r.synced.map((l) => l.text) : r?.plain ? r.plain.split('\n') : null), [r])
-  const trKey = source && lang ? `${lang}:${track?.id}:${r?.source}` : ''
+  const trKey = source && lang ? `${lang}:${track?.id}:${r?.source}:${r?.ai ?? ''}` : ''
 
   useEffect(() => {
     if (!trKey || !source) return
-    let live = true
-    window.zsound.translateLyrics(source, lang).then((lines) => { if (live) setTr({ key: trKey, lines }) }).catch(() => {})
-    return () => { live = false }
+    let on = true
+    window.zsound.translateLyrics(source, lang).then((lines) => { if (on) setTr({ key: trKey, lines }) }).catch(() => {})
+    return () => { on = false }
   }, [trKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const lines = tr?.key === trKey ? tr.lines : null
@@ -175,16 +255,42 @@ export function LyricsView({ big }: { big?: boolean }) {
     )
   }
   if (!r) return <p className="text-sm text-zs-muted animate-pulse">{t('lyrics.loading')}</p>
-  if (!r.synced && !r.plain) return <p className="text-sm text-zs-muted">{t(ai?.stage === 'error' ? 'ly.aiFail' : 'lyrics.none')}</p>
+  if (!r.synced && !r.plain) {
+    return (
+      <div className="flex flex-col items-start gap-3 pt-1">
+        <p className="text-sm text-zs-muted">{t(ai?.stage === 'error' ? 'ly.aiFail' : 'lyrics.none')}</p>
+        <button type="button" onClick={() => write(track.id, ++live.current, artistLang(track.artist))} className="btn-primary h-9 px-4 gap-1.5 text-sm">
+          <Sparkles className="w-4 h-4" />{t('ly.aiOffer')}
+        </button>
+        <p className="text-xs text-zs-muted">{t('ly.aiOfferNote')}</p>
+      </div>
+    )
+  }
 
-  const badge = r.source === 'zsai' && (
-    <div className={`zs-badge inline-flex items-center gap-1.5 text-xs font-semibold ${big ? 'mt-[24vh] -mb-[26vh]' : 'mt-1 -mb-[28vh]'}`}>
-      <Sparkles className="w-3.5 h-3.5" />{t('ly.aiResult')}
+  const badge = r.ai && (
+    <div className={`zs-badge flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-semibold ${big ? 'mt-[24vh] -mb-[26vh]' : 'mt-1 -mb-[28vh]'}`}>
+      <Sparkles className="w-3.5 h-3.5" />{t(r.ai === 'aligned' ? 'ly.aiSynced' : 'ly.aiResult')}
+      {r.ai === 'written' && (
+        <label className="inline-flex items-center gap-1.5 font-medium text-zs-muted">
+          · {t('ly.aiLang')}
+          <select
+            value={r.lang ?? ''}
+            onChange={(e) => { rememberArtistLang(track.artist, e.target.value); write(track.id, ++live.current, e.target.value) }}
+            className="bg-transparent text-zs-accent-light outline-none cursor-pointer"
+          >
+            {!r.lang && <option value="">?</option>}
+            {AI_LANGS.map(([c, n]) => <option key={c} value={c} className="bg-[#0b1020] text-zs-text">{n}</option>)}
+          </select>
+        </label>
+      )}
     </div>
   )
   if (r.synced) return <>{badge}<SyncedLines lines={r.synced} tr={lines} big={big} /></>
   return (
     <div className={`select-text fade-in ${big ? 'py-[20vh] space-y-3' : 'space-y-2'}`}>
+      {syncing === track.id && (
+        <p className="zs-badge inline-flex items-center gap-1.5 text-xs font-semibold"><LoaderCircle className="w-3.5 h-3.5 animate-spin" />{t('ly.aiSyncing')}</p>
+      )}
       {r.plain!.split('\n').map((row, i) => (
         <p key={i} className={`text-zs-text ${big ? 'text-[24px] leading-snug' : 'text-[16px] leading-7'}`}>
           {row || ' '}

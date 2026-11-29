@@ -1,13 +1,17 @@
-// ZS Lyrics: real lyrics first (LRCLIB synced, YouTube Music, LRCLIB plain), then ZS AI transcriptions saved on disk.
+// ZS Lyrics: real lyrics first (LRCLIB synced, YouTube Music, LRCLIB plain, Genius), then ZS AI on disk:
+// real text synced word by word ('aligned'), or lyrics ZS AI wrote itself ('written') when nobody has them.
 // Also translates lyrics line by line (shown under the original, like YouTube Music).
 import fs from 'fs'
 import path from 'path'
 import { net } from 'electron'
 import { syncedLyrics, plainLyrics, type LyricLine } from './lrclib'
+import { geniusLyrics } from './genius'
 import * as ytm from './ytmusic'
 
-export type LyricsSource = 'lrclib' | 'youtube' | 'zsai'
-export interface LyricsResult { synced: LyricLine[] | null; plain: string | null; source: LyricsSource | null }
+export type LyricsSource = 'lrclib' | 'youtube' | 'genius' | 'zsai'
+export type AiMode = 'aligned' | 'written'
+export interface LyricsResult { synced: LyricLine[] | null; plain: string | null; source: LyricsSource | null; lang?: string | null; ai?: AiMode }
+interface AiFile { lang: string | null; mode: AiMode; lines: LyricLine[] }
 
 let dir = ''
 export function initLyrics(userData: string) {
@@ -16,35 +20,62 @@ export function initLyrics(userData: string) {
 
 const aiFile = (id: string) => path.join(dir, `${id}.json`)
 
-function readAi(id: string): LyricLine[] | null {
+function readAi(id: string): AiFile | null {
   try {
-    const lines = JSON.parse(fs.readFileSync(aiFile(id), 'utf8'))
-    return Array.isArray(lines) && lines.length ? lines : null
+    const j = JSON.parse(fs.readFileSync(aiFile(id), 'utf8'))
+    // Before 0.0.7 the file was just the lines.
+    const f: AiFile = Array.isArray(j) ? { lang: null, mode: 'written', lines: j } : j
+    return Array.isArray(f.lines) && f.lines.length ? f : null
   } catch {
     return null
   }
 }
 
-/** Saves a ZS AI transcription (validated: it comes from the renderer). */
-export function saveAi(id: string, lines: unknown): boolean {
+/** Saves ZS AI lines (validated: they come from the renderer). */
+export function saveAi(id: string, lines: unknown, meta: unknown): boolean {
   if (!dir || !Array.isArray(lines) || !lines.length || lines.length > 2000) return false
+  const m = (meta ?? {}) as { lang?: unknown; mode?: unknown }
+  const mode: AiMode = m.mode === 'aligned' ? 'aligned' : 'written'
+  const lang = typeof m.lang === 'string' && /^[a-z]{2,3}$/.test(m.lang) ? m.lang : null
   const clean = lines
     .filter((l): l is LyricLine => typeof l?.time === 'number' && Number.isFinite(l.time) && typeof l?.text === 'string')
-    .map((l) => ({ time: Math.max(0, l.time), text: l.text.slice(0, 300) }))
+    .map((l) => {
+      const words = Array.isArray(l.words)
+        ? l.words
+          .filter((w) => typeof w?.t === 'number' && Number.isFinite(w.t) && typeof w?.w === 'string')
+          .slice(0, 80)
+          .map((w) => ({ t: Math.max(0, w.t), w: w.w.slice(0, 60) }))
+        : undefined
+      return { time: Math.max(0, l.time), text: l.text.slice(0, 300), ...(words?.length ? { words } : {}) }
+    })
   if (!clean.length) return false
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(aiFile(id), JSON.stringify(clean))
+  fs.writeFileSync(aiFile(id), JSON.stringify({ lang, mode, lines: clean } satisfies AiFile))
   return true
+}
+
+const langCache = new Map<string, Promise<string | null>>()
+/** Language of plain lyrics (detected by the translation endpoint): ZS AI then listens in that language. */
+function detectLang(id: string, text: string): Promise<string | null> {
+  let hit = langCache.get(id)
+  if (!hit) {
+    hit = translateChunk(text.slice(0, 400), 'en').then((r) => r.from.split('-')[0].toLowerCase() || null).catch(() => null)
+    langCache.set(id, hit)
+  }
+  return hit
 }
 
 export async function getLyrics(id: string, t: { title: string; artist: string; duration: number }): Promise<LyricsResult> {
   const [synced, yt] = await Promise.all([syncedLyrics(id, t), ytm.lyrics(id).catch(() => null)])
   if (synced) return { synced, plain: null, source: 'lrclib' }
-  if (yt) return { synced: null, plain: yt, source: 'youtube' }
-  const plain = await plainLyrics(id, t)
-  if (plain) return { synced: null, plain, source: 'lrclib' }
   const ai = readAi(id)
-  if (ai) return { synced: ai, plain: null, source: 'zsai' }
+  if (ai?.mode === 'aligned') return { synced: ai.lines, plain: null, source: 'zsai', lang: ai.lang, ai: 'aligned' }
+  const plain: [string | null, LyricsSource] | null = yt
+    ? [yt, 'youtube']
+    : await plainLyrics(id, t).then((p) => (p ? [p, 'lrclib' as const] : null))
+  const found = plain ?? (await geniusLyrics(t, httpFetch).then((g) => (g ? [g, 'genius' as const] as [string, LyricsSource] : null)).catch(() => null))
+  if (found?.[0]) return { synced: null, plain: found[0], source: found[1], lang: await detectLang(id, found[0]) }
+  if (ai) return { synced: ai.lines, plain: null, source: 'zsai', lang: ai.lang, ai: 'written' }
   return { synced: null, plain: null, source: null }
 }
 

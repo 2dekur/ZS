@@ -51,6 +51,8 @@ export const skipsAtom = persist<{ tracks: Record<string, number>; artists: Reco
 /** Local listening log for ZS Wrapped and smart playlists (never leaves the PC). */
 export const playsAtom = persist<Play[]>('plays', [])
 export const weeklyAtom = persist<{ week: string; tracks: Track[] } | null>('weekly', null)
+/** Tracks downloaded automatically for today's ZS Mixes (cleaned up the next day unless liked or in a playlist). */
+export const autoMixAtom = persist<{ day: number; ids: string[] }>('autoMix', { day: 0, ids: [] })
 
 export const recordPlayAtom = atom(null, (get, set, play: Play) => {
   set(playsAtom, [...get(playsAtom), play].slice(-5000))

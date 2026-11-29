@@ -73,6 +73,23 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   { time: 10, text: 'Hook' }, { time: 24.09, text: 'Last night' }, { time: 60.5, text: 'Hook' },
 ])
 
+{
+  // Smart transitions: measured edges. A loud song is untouched; silent intro/outro are found; short fades stay.
+  const { edgesFromSamples } = await import('../src/audio/edges.ts')
+  const rate = 1000
+  const song = (silentHead: number, loud: number, silentTail: number) => {
+    const s = new Float32Array((silentHead + loud + silentTail) * rate)
+    for (let i = silentHead * rate; i < (silentHead + loud) * rate; i++) s[i] = Math.sin(i / 3) * 0.4
+    return s
+  }
+  assert.deepEqual(edgesFromSamples(song(0, 20, 0), rate), { head: 0, tail: 20, duration: 20 })
+  const e = edgesFromSamples(song(2, 20, 6), rate)
+  assert.ok(Math.abs(e.head - 1.9) < 0.01 && Math.abs(e.tail - 22.3) < 0.01, JSON.stringify(e))
+  assert.equal(edgesFromSamples(song(0, 20, 1), rate).tail, 21, 'a 1 s tail is a fade, not silence: plays to the end')
+  assert.equal(edgesFromSamples(song(8, 20, 0), rate).head, 0, 'more than 5 s of intro is on purpose: kept')
+  assert.deepEqual(edgesFromSamples(new Float32Array(5 * rate), rate), { head: 0, tail: 5, duration: 5 })
+}
+
 // Insights: stats + smart playlists from the play log.
 const { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } = await import('../src/audio/insights.ts')
 const now = Date.UTC(2026, 10, 26, 20)
@@ -126,20 +143,89 @@ assert.deepEqual(zsMixSeeds(log, [t('lk', 'Liked', 'Oria'), t('lk2', 'Liked 2', 
 }
 {
   // ZS AI: Whisper segments -> clean synced lines (no credits, no loops, sorted).
-  const { toLyricLines } = await import('../src/audio/zsai.ts')
+  const { toLyricLines, collapseRepeats } = await import('../src/audio/zsai.ts')
+  assert.equal(collapseRepeats('vam-o, vam-o, vam-o, vam-o, vam-o, vi Vamo, vamo, fuma'), 'vam-o, vam-o, vi Vamo, vamo, fuma')
+  assert.equal(collapseRepeats('Vam, vam, vam, vam, vam, vam'), 'Vam, vam')
+  assert.equal(collapseRepeats('sag was los du sieb sag was los du sieb sag was los du sieb'), 'sag was los du sieb sag was los du sieb')
+  assert.equal(collapseRepeats('Maladie, maladie, je crois'), 'Maladie, maladie, je crois', 'twice is a real chorus: kept')
+  // Word-level chunks (Whisper with word timestamps): grouped into lines at pauses, junk lines dropped,
+  // a word looping 3+ times in a row cut to 2.
+  const w = (t: number, text: string, e = t + 0.25): { timestamp: [number, number | null]; text: string } => ({ timestamp: [t, e], text: ` ${text}` })
   const lines = toLyricLines([
-    { timestamp: [12.4, 15], text: '  Je crois que j’ai une maladie ' },
-    { timestamp: [3, 6], text: 'Intro' },
-    { timestamp: [15, 18], text: 'Maladie' },
-    { timestamp: [18, 20], text: 'Maladie' },
-    { timestamp: [20, 22], text: 'Maladie' },
-    { timestamp: [22, 24], text: '♪♪' },
-    { timestamp: [170, 180], text: 'Sous-titrage ST\' 501' },
-    { timestamp: [181, 183], text: 'www.dh.de' },
-    { timestamp: [184, 186], text: 'Untertitel im Auftrag des ZDF, 2021' },
+    w(3, 'Intro'),
+    w(12.4, 'Je'), w(12.7, 'crois'), w(12.9, 'que'), w(13.1, 'j’ai'), w(13.4, 'une'), w(13.7, 'maladie'),
+    w(15, 'Maladie'), w(18, 'Maladie'), w(20, 'Maladie'),
+    w(22, '♪♪'),
+    w(181, 'www.dh.de'),
     { timestamp: [null as any, null], text: 'no time' },
   ])
-  assert.deepEqual(lines.map((l) => [l.time, l.text]), [[3, 'Intro'], [12.4, 'Je crois que j’ai une maladie'], [15, 'Maladie'], [18, 'Maladie']])
+  assert.deepEqual(lines.map((l) => [l.time, l.text]), [[3, 'Intro'], [12.4, 'Je crois que j’ai une maladie'], [15, 'Maladie']])
+  assert.deepEqual(lines[1].words?.map((x) => x.t), [12.4, 12.7, 12.9, 13.1, 13.4, 13.7])
+}
+{
+  // ZS AI sync: real lyrics (Genius) aligned on Whisper's heard words, misspellings tolerated, gaps interpolated.
+  const { alignLyrics } = await import('../src/audio/zsai.ts')
+  const w = (t: number, text: string): { timestamp: [number, number | null]; text: string } => ({ timestamp: [t, t + 0.25], text: ` ${text}` })
+  const heard = [
+    w(10, 'Was'), w(10.3, 'ist'), w(10.6, 'los'), w(10.9, 'du'), w(11.2, 'siebisch'),
+    w(13, 'Dich'), w(13.3, 'jo'), w(13.6, 'wie'), w(14, 'kokust'),
+    w(16, 'Sag'), w(16.3, 'mir'), w(16.6, 'was'), w(16.9, 'los'), w(17.2, 'du'), w(17.5, 'siebisch'),
+  ]
+  const synced = alignLyrics('Was ist los, du Sibbi?\nJayo wie Kokosnusscreme\nSag mir, was los, du Sibbi?', heard)!
+  assert.ok(synced, 'enough words match')
+  assert.deepEqual(synced.map((l) => l.text), ['Was ist los, du Sibbi?', 'Jayo wie Kokosnusscreme', 'Sag mir, was los, du Sibbi?'])
+  assert.equal(synced[0].time, 10)
+  assert.ok(Math.abs(synced[1].time - 12.7) < 0.01, 'unheard first word placed between its neighbours')
+  assert.equal(synced[2].time, 16)
+  assert.equal(synced[1].words?.[1].t, 13.6, 'heard word keeps its exact time')
+  assert.equal(alignLyrics('Completely different words here now\nNothing alike at all', heard), null, 'too few matches: stays unsynced')
+
+  // Genius: lyric containers minus their headers, [Section] tags dropped, entities decoded; the right hit picked.
+  const { parseGeniusLyrics, pickHit } = await import('../electron/genius.ts')
+  const html = '<div data-lyrics-container="true" class="x"><div data-exclude-from-selection="true"><span>3 Contributors</span><div>WAS LOS Lyrics</div></div>[Hook]<br/>Was ist los, du Sibbi?<br/><a href="#"><span>Jayo wie Kokosnusscreme</span></a><br/>Sag mir &amp; dir</div><div class="LyricsFooter">x</div>'
+  assert.equal(parseGeniusLyrics(html), 'Was ist los, du Sibbi?\nJayo wie Kokosnusscreme\nSag mir & dir')
+  assert.equal(parseGeniusLyrics('<div>no lyrics here</div>'), null)
+  const hits = [
+    { full_title: 'WAS LOS (English Translation) by Genius English Translations', title: 'WAS LOS (English Translation)', url: 'https://genius.com/t', primary_artist: { name: 'Genius English Translations' } },
+    { full_title: 'WAS LOS by Veysel & AVIE', title: 'WAS LOS', url: 'https://genius.com/a', primary_artist: { name: 'Veysel & AVIE' } },
+  ]
+  assert.equal(pickHit(hits, { title: 'WAS LOS', artist: 'Veysel, AVIE' }), 'https://genius.com/a')
+  assert.equal(pickHit(hits, { title: 'Gassan', artist: '3robi' }), null)
+}
+{
+  // ZS Sound: AutoEQ index (best source per model) and ParametricEQ parsing with range checks.
+  const { parseIndex, parseParametric } = await import('../electron/autoeq.ts')
+  const idx = parseIndex([
+    '- [Sony WH-1000XM4](./Rtings/HMS%20II.3%20over-ear/Sony%20WH-1000XM4) by Rtings on HMS II.3',
+    '- [Sony WH-1000XM4](./oratory1990/over-ear/Sony%20WH-1000XM4) by oratory1990',
+    '- [Odd One](./someone/in-ear/Odd%20One) by someone',
+    'not a line',
+  ].join('\n'))
+  assert.deepEqual(idx.map((e) => [e.name, e.source]), [['Sony WH-1000XM4', 'oratory1990'], ['Odd One', 'someone']])
+  const p = parseParametric('Preamp: -6.1 dB\nFilter 1: ON LSC Fc 105 Hz Gain -4.2 dB Q 0.70\nFilter 2: ON PK Fc 143 Hz Gain -5.2 dB Q 1.10\nFilter 3: ON PK Fc 99999 Hz Gain 3 dB Q 1\nFilter 4: OFF PK Fc 1000 Hz Gain 3 dB Q 1')
+  assert.equal(p.preamp, -6.1)
+  assert.deepEqual(p.filters, [{ type: 'LSC', fc: 105, gain: -4.2, q: 0.7 }, { type: 'PK', fc: 143, gain: -5.2, q: 1.1 }])
+}
+{
+  // Phone remote: nothing without the key, state + commands with it, no referrer leak of the key.
+  const remote = await import('../electron/remote.ts')
+  if (remote.lanAddress()) {
+    const key = 'a'.repeat(64)
+    const sent: string[] = []
+    const url = await remote.start(key, () => ({ title: 'T', artist: 'A', playing: true }), (c) => sent.push(c))
+    assert.ok(url)
+    const base = url!.split('/?')[0]
+    assert.equal((await fetch(`${base}/state`)).status, 403)
+    assert.equal((await fetch(`${base}/state?k=${'b'.repeat(64)}`)).status, 403)
+    const page = await fetch(url!)
+    assert.equal(page.status, 200)
+    assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(((await (await fetch(`${base}/state?k=${key}`)).json()) as any).title, 'T')
+    assert.equal((await fetch(`${base}/cmd?k=${key}&c=next`, { method: 'POST' })).status, 204)
+    assert.equal((await fetch(`${base}/cmd?k=${key}&c=rm`, { method: 'POST' })).status, 404)
+    assert.deepEqual(sent, ['next'])
+    remote.stop()
+  }
 }
 assert.equal(isoWeek(Date.UTC(2026, 10, 26)), '2026-W48')
 assert.equal(isoWeek(Date.UTC(2027, 0, 1)), '2026-W53')

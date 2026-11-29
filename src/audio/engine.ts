@@ -35,6 +35,11 @@ let dry: GainNode
 let wet: GainNode
 let preamp: GainNode
 let filters: BiquadFilterNode[] = []
+// ZS Sound: headphone correction (AutoEQ) between compHigh and the dry/EQ branches.
+let hpOut: GainNode
+let hpFilters: BiquadFilterNode[] = []
+let hpKey = ''
+const HP_TYPE = { LSC: 'lowshelf', PK: 'peaking', HSC: 'highshelf' } as const
 let wetConnected = false
 let bypassToken = 0
 let settings: Settings | null = null
@@ -66,6 +71,7 @@ function graph(): AudioContext {
   wet = c.createGain()
   wet.gain.value = 0
   preamp = c.createGain()
+  hpOut = c.createGain()
   filters = EQ_BANDS.map((freq, i) => {
     const f = c.createBiquadFilter()
     f.type = i === 0 ? 'lowshelf' : i === EQ_BANDS.length - 1 ? 'highshelf' : 'peaking'
@@ -83,7 +89,8 @@ function graph(): AudioContext {
     return { el, level, fade, id: null, quality: '' }
   })
   compLow.connect(compHigh)
-  compHigh.connect(dry)
+  compHigh.connect(hpOut)
+  hpOut.connect(dry)
   dry.connect(c.destination)
   preamp.connect(filters[0])
   filters.slice(1).forEach((f, i) => filters[i].connect(f))
@@ -98,8 +105,9 @@ function apply() {
   if (!ctx || !settings) return
   const eqOn = settings.eqEnabled
   const gains = eqOn ? settings.eq : EQ_BANDS.map(() => 0)
+  applyHeadphone()
   if (eqOn && !wetConnected) {
-    compHigh.connect(preamp)
+    hpOut.connect(preamp)
     wetConnected = true
   }
   for (const d of decks) setParam(d.level.gain, levelOf(d.id))
@@ -116,10 +124,33 @@ function apply() {
     const token = ++bypassToken
     setTimeout(() => {
       if (token !== bypassToken || settings?.eqEnabled || !wetConnected) return
-      compHigh.disconnect(preamp)
+      hpOut.disconnect(preamp)
       wetConnected = false
     }, 120)
   }
+}
+
+// Rebuilds the correction chain only when the chosen headphones change.
+function applyHeadphone() {
+  const hp = settings?.headphone ?? null
+  const key = hp ? JSON.stringify(hp) : ''
+  if (!ctx || key === hpKey) return
+  hpKey = key
+  compHigh.disconnect()
+  for (const f of hpFilters) f.disconnect()
+  hpFilters = (hp?.filters ?? []).slice(0, 10).map((p) => {
+    const f = ctx!.createBiquadFilter()
+    f.type = HP_TYPE[p.type] ?? 'peaking'
+    f.frequency.value = p.fc
+    f.gain.value = p.gain
+    f.Q.value = p.q
+    return f
+  })
+  let node: AudioNode = compHigh
+  for (const f of hpFilters) { node.connect(f); node = f }
+  node.connect(hpOut)
+  // AutoEQ's preamp keeps the boosts from clipping.
+  hpOut.gain.value = hp ? Math.pow(10, Math.min(0, hp.preamp) / 20) : 1
 }
 
 export function applySettings(s: Settings) {
@@ -183,8 +214,8 @@ function deckOf(videoId: string, quality?: string): number | null {
 }
 export const has = (videoId: string) => deckOf(videoId) !== null
 
-/** Switches to the deck holding `videoId` (from its start): crossfades over `seconds` (equal power), or cuts with no gap at 0. */
-export async function handoff(seconds: number, videoId: string) {
+/** Switches to the deck holding `videoId` (from `startAt`): crossfades over `seconds` (equal power), or cuts with no gap at 0. */
+export async function handoff(seconds: number, videoId: string, startAt = 0) {
   const c = graph()
   const target = deckOf(videoId)
   if (target === null) throw new Error('not loaded')
@@ -193,7 +224,7 @@ export async function handoff(seconds: number, videoId: string) {
   const to = decks[target]
   active = target
   retired = fromIndex
-  if (to.el.currentTime > 0.1) to.el.currentTime = 0
+  if (Math.abs(to.el.currentTime - startAt) > 0.1) to.el.currentTime = startAt
   const now = c.currentTime
   from.fade.gain.cancelScheduledValues(now)
   to.fade.gain.cancelScheduledValues(now)

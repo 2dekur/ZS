@@ -10,8 +10,13 @@ const ortBase = new URL(self.location.protocol.startsWith('http') ? '/ort/' : '.
   wasm: `${ortBase}ort-wasm-simd-threaded.asyncify.wasm`,
 }
 
-// 'base': lyrics ready in about the time the song plays. 'small' is more accurate but slower than the song on most GPUs.
+// 'base': lyrics ready in about the time the song plays ('small' is slower than the song on most GPUs).
+// (The _timestamped export can time every word, but measured ~5x slower: not worth it.)
 const MODEL = 'onnx-community/whisper-base'
+
+// Languages rap and pop are mostly sung in. Whisper base often mistakes a Dutch or German track over a beat for
+// Romanian or Welsh: rarer languages must win clearly to be picked (the user can still force one).
+const COMMON = new Set(['fr', 'en', 'de', 'nl', 'es', 'it', 'pt', 'ar', 'tr', 'pl', 'ru', 'uk', 'ja', 'ko', 'zh', 'hi', 'sv', 'da', 'no', 'el', 'he', 'sw', 'ln', 'yo', 'id'])
 type Pipe = any
 let pipe: Promise<Pipe> | null = null
 
@@ -20,7 +25,8 @@ async function load(onProgress: (pct: number) => void): Promise<Pipe> {
   const files = new Map<string, { loaded: number; total: number }>()
   return pipeline('automatic-speech-recognition', MODEL, {
     device: gpu ? 'webgpu' : 'wasm',
-    dtype: gpu ? { encoder_model: gpu.features.has('shader-f16') ? 'fp16' : 'fp32', decoder_model_merged: 'q4' } : 'q8',
+    // Measured on a 2:16 rap track: a full-precision decoder is both faster on the GPU and more accurate than q4.
+    dtype: gpu ? (gpu.features.has('shader-f16') ? 'fp16' : 'fp32') : 'q8',
     progress_callback: (p: any) => {
       if (p.status !== 'progress' || !p.total) return
       files.set(p.file, { loaded: p.loaded, total: p.total })
@@ -32,35 +38,51 @@ async function load(onProgress: (pct: number) => void): Promise<Pipe> {
   } as any)
 }
 
-/** Whisper's own language guess on 30 s from the middle of the song (the intro is often just the beat). */
+/** Whisper's language guess, averaged over 3 windows (30/50/70 % of the song): one window alone is easily fooled
+ *  by a beat or a featured artist. */
 async function detectLanguage(p: Pipe, pcm: Float32Array): Promise<string | null> {
   const rate = 16000
-  const start = pcm.length > 75 * rate ? Math.floor(pcm.length / 2 - 15 * rate) : 0
-  const { input_features } = await p.processor(pcm.subarray(start, start + 30 * rate))
   const langToId: Record<string, number> = p.model.generation_config?.lang_to_id ?? {}
+  const langs = Object.entries(langToId)
   const sot = p.model.generation_config?.decoder_start_token_id ?? 50258
-  const out = await p.model({ input_features, decoder_input_ids: new Tensor('int64', BigInt64Array.from([BigInt(sot)]), [1, 1]) })
-  const logits = out.logits.data as Float32Array
-  const vocab = out.logits.dims.at(-1)
-  const row = logits.subarray(logits.length - vocab)
-  let best: string | null = null
-  let score = -Infinity
-  for (const [token, id] of Object.entries(langToId)) {
-    if (row[id] > score) { score = row[id]; best = token.replace(/[<|>]/g, '') }
+  const starts = pcm.length > 90 * rate ? [0.3, 0.5, 0.7].map((f) => Math.floor(pcm.length * f - 15 * rate)) : [0]
+  const total = new Float64Array(langs.length)
+  for (const start of starts) {
+    const { input_features } = await p.processor(pcm.subarray(Math.max(0, start), Math.max(0, start) + 30 * rate))
+    const out = await p.model({ input_features, decoder_input_ids: new Tensor('int64', BigInt64Array.from([BigInt(sot)]), [1, 1]) })
+    const logits = out.logits.data as Float32Array
+    const row = logits.subarray(logits.length - out.logits.dims.at(-1))
+    // Softmax over the language tokens only, so each window counts the same.
+    const max = Math.max(...langs.map(([, id]) => row[id]))
+    const exp = langs.map(([, id]) => Math.exp(row[id] - max))
+    const sum = exp.reduce((a, b) => a + b, 0)
+    exp.forEach((v, k) => { total[k] += (v / sum) * (COMMON.has(langs[k][0].replace(/[<|>]/g, '')) ? 1 : 0.15) })
   }
-  return best
+  let best = -1
+  total.forEach((v, k) => { if (best < 0 || v > total[best]) best = k })
+  return best < 0 ? null : langs[best][0].replace(/[<|>]/g, '')
 }
 
-self.onmessage = async (e: MessageEvent<{ job: number; pcm: Float32Array }>) => {
-  const { job, pcm } = e.data
+// One transcription at a time (the PC stays usable), and only the latest song: skipped ones are dropped.
+let queue: Promise<void> = Promise.resolve()
+let latest = 0
+self.onmessage = (e: MessageEvent<{ job: number; pcm: Float32Array; language?: string }>) => {
+  latest = e.data.job
+  queue = queue.then(() => run(e.data.job, e.data.pcm, e.data.language))
+}
+
+async function run(job: number, pcm: Float32Array, forced?: string) {
   const post = (m: object) => self.postMessage({ job, ...m })
+  if (job !== latest) return post({ type: 'error', message: 'skipped' })
   try {
     pipe ??= load((pct) => post({ type: 'progress', stage: 'model', pct }))
     const p = await pipe
     post({ type: 'progress', stage: 'listen' })
-    const language = await detectLanguage(p, pcm).catch(() => null)
+    const language = forced || (await detectLanguage(p, pcm).catch(() => null))
     post({ type: 'progress', stage: 'write', language })
-    const out = await p(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, task: 'transcribe', ...(language ? { language } : {}) })
+    // Segment timestamps (fast); zsai.ts spreads each segment's words over its time span.
+    // 3 s overlap between 30 s windows (measured: Whisper 40% faster than 5 s, same lines).
+    const out = await p(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 3, task: 'transcribe', ...(language ? { language } : {}) })
     post({ type: 'done', chunks: out.chunks ?? [], language })
   } catch (err) {
     pipe = null

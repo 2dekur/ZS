@@ -151,6 +151,51 @@ function shareImage(s: ReturnType<typeof summarize>, periodLabel: string, t: T):
   return c.toDataURL('image/png')
 }
 
+// Animated ZS Wrapped: full-screen stories (auto-advance, tap left/right, Esc), then the share card.
+function WrappedStory({ s, label, onClose }: { s: ReturnType<typeof summarize>; label: string; onClose: () => void }) {
+  const [i, setI] = useState(0)
+  const toast = useSetAtom(showToastAtom)
+  const t = useT()
+  const top = s.artists[0]
+  const slides: React.ReactNode[] = [
+    <><div className="text-sm font-semibold text-zs-accent-light uppercase tracking-widest">{label}</div><h2 className="text-6xl font-bold mt-3">{t('wr.intro')}</h2></>,
+    <><div className="text-[96px] font-bold leading-none tabular-nums wr-pop">{s.minutes.toLocaleString()}</div><p className="text-2xl mt-4 text-zs-text/80">{t('st.minutes')}</p><p className="text-base mt-2 text-zs-muted">{t('wr.plays', { n: s.plays.toLocaleString() })}</p></>,
+    top && <><p className="text-lg text-zs-text/80">{t('wr.topArtist')}</p><Cover src={top.thumbnail} size={544} className="w-64 h-64 my-6 shadow-2xl wr-pop" rounded="rounded-full" /><h2 className="text-5xl font-bold">{top.name}</h2><p className="text-zs-muted mt-2">{top.minutes} min</p></>,
+    <><p className="text-lg text-zs-text/80 mb-5">{t('st.topTracks')}</p><ol className="space-y-3 text-left w-full max-w-md">{s.tracks.slice(0, 5).map((x, k) => <li key={x.track.id} className="flex items-center gap-4 wr-row" style={{ animationDelay: `${k * 90}ms` }}><span className="text-2xl font-bold text-zs-accent-light w-6">{k + 1}</span><Cover src={x.track.thumbnail} size={120} className="w-14 h-14" rounded="rounded-xl" /><span className="min-w-0"><span className="block text-lg font-semibold truncate">{x.track.title}</span><span className="block text-sm text-zs-muted truncate">{x.track.artist}</span></span></li>)}</ol></>,
+    <><div className="text-[80px] font-bold leading-none wr-pop">{s.distinctArtists}</div><p className="text-2xl mt-3 text-zs-text/80">{t('st.artists')}</p>{s.topHour !== null && <p className="text-lg mt-8 text-zs-muted">{t('st.hour', { h: `${s.topHour} h` })}</p>}</>,
+    <><h2 className="text-5xl font-bold">{t('wr.thanks')}</h2><button type="button" onClick={async (e) => { e.stopPropagation(); if (await window.zsound.copyImage(shareImage(s, label, t))) toast(t('st.copied')) }} className="btn-primary h-12 px-6 gap-2 text-base mt-8"><Copy className="w-5 h-5" />{t('st.share')}</button></>,
+  ].filter(Boolean)
+  const last = slides.length - 1
+
+  useEffect(() => {
+    if (i >= last) return
+    const timer = setTimeout(() => setI((x) => Math.min(last, x + 1)), 5000)
+    return () => clearTimeout(timer)
+  }, [i, last])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      if (e.key === 'ArrowRight') setI((x) => Math.min(last, x + 1))
+      if (e.key === 'ArrowLeft') setI((x) => Math.max(0, x - 1))
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [last, onClose])
+
+  return (
+    <div role="dialog" aria-label="ZS Wrapped" className="fixed inset-0 z-[70] bg-[#05070d] text-zs-text overflow-hidden select-none fade-in"
+      onClick={(e) => setI((x) => (e.clientX < window.innerWidth / 3 ? Math.max(0, x - 1) : Math.min(last, x + 1)))}>
+      {top && <div className="np-backdrop" style={{ backgroundImage: `url("${top.thumbnail}")` }} />}
+      <div className="absolute inset-0 bg-gradient-to-br from-[#1c3fb8]/50 via-transparent to-[#05070d]" />
+      <div className="absolute top-4 left-6 right-6 flex gap-1.5">
+        {slides.map((_, k) => <div key={k} className="h-1 flex-1 rounded-full bg-white/20 overflow-hidden"><div className={k < i ? 'h-full w-full bg-white' : k === i ? 'h-full bg-white wr-progress' : ''} /></div>)}
+      </div>
+      <button type="button" aria-label={t('np.close')} onClick={(e) => { e.stopPropagation(); onClose() }} className="absolute top-8 right-6 z-10 chip h-9">Esc</button>
+      <div key={i} className="relative h-full flex flex-col items-center justify-center text-center px-10 wr-slide">{slides[i]}</div>
+    </div>
+  )
+}
+
 export function StatsView() {
   const plays = useAtomValue(playsAtom)
   const [period, setPeriod] = useState<Period>('month')
@@ -158,6 +203,7 @@ export function StatsView() {
   const t = useT()
   const s = useMemo(() => summarize(plays, since(period)), [plays, period])
   const label = t(period === 'month' ? 'st.month' : period === 'year' ? 'st.year' : 'st.all')
+  const [story, setStory] = useState(false)
 
   return (
     <div className="view-pad space-y-10 view-in">
@@ -166,7 +212,8 @@ export function StatsView() {
           <div className="text-[11px] font-semibold text-zs-muted uppercase tracking-widest flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5 text-zs-accent-light" />{label}</div>
           <h1 className="text-5xl font-semibold text-zs-text mt-2">{t('st.title')}</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
+          {s.plays > 0 && <button type="button" onClick={() => setStory(true)} className="btn-primary h-9 px-4 gap-1.5 text-sm mr-2"><Sparkles className="w-4 h-4" />{t('wr.open')}</button>}
           {(['month', 'year', 'all'] as Period[]).map((p) => (
             <button key={p} type="button" onClick={() => setPeriod(p)} className={`chip h-9 px-4 text-sm ${period === p ? 'on' : ''}`}>
               {t(p === 'month' ? 'st.month' : p === 'year' ? 'st.year' : 'st.all')}
@@ -175,6 +222,7 @@ export function StatsView() {
         </div>
       </div>
 
+      {story && <WrappedStory s={s} label={label} onClose={() => setStory(false)} />}
       {s.plays === 0 ? (
         <p className="text-sm text-zs-muted">{t('st.empty')}</p>
       ) : (

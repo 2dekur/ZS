@@ -1,5 +1,5 @@
 // Lyrics from LRCLIB (open lyrics database, no key): time-synced when it has them, plain text otherwise.
-export interface LyricLine { time: number; text: string }
+export interface LyricLine { time: number; text: string; words?: { t: number; w: string }[] }
 
 const UA = { 'User-Agent': 'Zsound (https://github.com/2dekur/ZS)' }
 interface Found { synced: LyricLine[] | null; plain: string | null }

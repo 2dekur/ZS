@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
-import { Check, Sparkles, RotateCw, Download, LoaderCircle, Upload } from 'lucide-react'
+import { Check, Sparkles, RotateCw, Download, LoaderCircle, Upload, Search } from 'lucide-react'
 import {
   settingsAtom, streamMetaAtom, EQ_BANDS, EQ_PRESETS, appInfoAtom, updateStateAtom,
   likedAtom, playlistsAtom, followedAtom, playsAtom, showToastAtom,
@@ -32,6 +32,119 @@ function Line({ label, desc, children }: { label: string; desc: React.ReactNode;
       </div>
       <div className="pt-0.5">{children}</div>
     </div>
+  )
+}
+
+// ZS Sound: search your headphones in AutoEQ's measurements, apply their correction curve.
+function Headphones() {
+  const [s, setS] = useAtom(settingsAtom)
+  const [q, setQ] = useState('')
+  const [results, setResults] = useState<{ name: string; path: string; source: string }[] | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const toast = useSetAtom(showToastAtom)
+  const t = useT()
+
+  useEffect(() => {
+    if (!q.trim()) return setResults(null)
+    let live = true
+    const timer = setTimeout(() => {
+      window.zsound.searchHeadphones(q).then((r) => { if (live) setResults(r) })
+    }, 200)
+    return () => { live = false; clearTimeout(timer) }
+  }, [q])
+
+  const pick = async (path: string) => {
+    setBusy(path)
+    const hp = await window.zsound.headphoneProfile(path)
+    setBusy(null)
+    if (!hp) return toast(t('hp.fail'))
+    setS((prev) => ({ ...prev, headphone: hp }))
+    setQ('')
+    toast(t('hp.applied', { n: hp.name }))
+  }
+
+  return (
+    <div className="space-y-3">
+      {s.headphone && (
+        <div className="flex items-center justify-between gap-4 rounded-2xl px-4 py-3" style={{ background: 'var(--glass-blue)' }}>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-zs-text truncate">{s.headphone.name}</div>
+            <div className="text-xs text-zs-muted">{t('hp.by', { s: s.headphone.source, n: s.headphone.filters.length })}</div>
+          </div>
+          <button type="button" onClick={() => setS((prev) => ({ ...prev, headphone: null }))} className="chip h-8 flex-shrink-0">{t('hp.remove')}</button>
+        </div>
+      )}
+      <div className="search-box flex items-center gap-2 px-4 h-10 rounded-full">
+        <Search className="w-4 h-4 text-zs-muted" />
+        <input
+          type="text"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('hp.placeholder')}
+          spellCheck={false}
+          className="flex-1 bg-transparent outline-none text-sm text-zs-text placeholder:text-zs-muted"
+        />
+      </div>
+      {results && (
+        <div className="max-h-64 overflow-y-auto scrollbar-thin space-y-0.5">
+          {results.length === 0 && <p className="text-xs text-zs-muted px-1">{t('hp.none')}</p>}
+          {results.map((r) => (
+            <button key={r.path} type="button" onClick={() => pick(r.path)} className="group w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left hover:bg-white/[0.06]">
+              <span className="text-sm text-zs-text truncate hl">{r.name}</span>
+              {busy === r.path ? <LoaderCircle className="w-4 h-4 animate-spin text-zs-accent-light" /> : <span className="text-[11px] text-zs-muted flex-shrink-0">{r.source}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Phone remote: toggle, then scan the QR code with the phone (same Wi-Fi).
+function Remote() {
+  const [s, setS] = useAtom(settingsAtom)
+  const [url, setUrl] = useState<string | null>(null)
+  const [qr, setQr] = useState('')
+  const [failed, setFailed] = useState(false)
+  const t = useT()
+
+  useEffect(() => {
+    if (!s.remote) { setUrl(null); setQr(''); return }
+    let live = true
+    window.zsound.setRemote(true).then(async (u) => {
+      if (!live) return
+      setFailed(!u)
+      setUrl(u)
+      if (u) {
+        const QR = await import('qrcode')
+        const svg = await QR.toString(u, { type: 'svg', margin: 1, color: { dark: '#05070d', light: '#ffffff' } })
+        if (live) setQr(`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`)
+      }
+    })
+    return () => { live = false }
+  }, [s.remote])
+
+  const toggle = (on: boolean) => {
+    setS((prev) => ({ ...prev, remote: on }))
+    if (!on) void window.zsound.setRemote(false)
+  }
+
+  return (
+    <>
+      <Line label={t('rc.enable')} desc={t('rc.enableDesc')}>
+        <Toggle label={t('rc.enable')} on={!!s.remote} onChange={toggle} />
+      </Line>
+      {s.remote && failed && <p className="text-xs text-zs-muted py-2">{t('rc.noLan')}</p>}
+      {s.remote && url && (
+        <div className="flex items-center gap-5 pt-3">
+          {qr ? <img src={qr} alt={t('rc.qr')} className="w-36 h-36 rounded-2xl bg-white p-2 flex-shrink-0" /> : <div className="w-36 h-36 rounded-2xl skeleton flex-shrink-0" />}
+          <div className="min-w-0 space-y-2">
+            <p className="text-sm text-zs-text">{t('rc.scan')}</p>
+            <p className="text-xs text-zs-muted">{t('rc.firewall')}</p>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -170,6 +283,12 @@ export default function SettingsView() {
       </Section>
 
       <Section title={t('set.playback')}>
+        <Line label={t('ly.autoTitle')} desc={t('ly.autoDesc')}>
+          <Toggle label={t('ly.autoTitle')} on={s.zsAiAuto !== false} onChange={(v) => patch({ zsAiAuto: v })} />
+        </Line>
+        <Line label={t('ad.title')} desc={t('ad.desc')}>
+          <Toggle label={t('ad.title')} on={!!s.autoDownload} onChange={(v) => patch({ autoDownload: v })} />
+        </Line>
         <Line label={t('set.zsLoudness')} desc={t('set.zsLoudnessDesc')}>
           <Toggle label={t('set.zsLoudness')} on={s.zsLoudness !== false} onChange={(v) => patch({ zsLoudness: v })} />
         </Line>
@@ -216,6 +335,10 @@ export default function SettingsView() {
             )
           })}
         </div>
+      </Section>
+
+      <Section title={t('hp.title')} desc={t('hp.desc')}>
+        <Headphones />
       </Section>
 
       <Section title={t('set.eq')} desc={t('set.eqDesc')}>
@@ -295,6 +418,10 @@ export default function SettingsView() {
             </div>
           </Line>
         )}
+      </Section>
+
+      <Section title={t('rc.title')} desc={t('rc.desc')}>
+        <Remote />
       </Section>
 
       <Section title={t('upd.title')}>

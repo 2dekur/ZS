@@ -44,9 +44,11 @@ export interface Playlist {
   createdAt: number
 }
 
-export interface LyricLine { time: number; text: string }
-export type LyricsSource = 'lrclib' | 'youtube' | 'zsai'
-export interface LyricsResult { synced: LyricLine[] | null; plain: string | null; source: LyricsSource | null }
+/** words: timing of each word (ZS AI), for exact karaoke. */
+export interface LyricLine { time: number; text: string; words?: { t: number; w: string }[] }
+export type LyricsSource = 'lrclib' | 'youtube' | 'genius' | 'zsai'
+/** lang: language of the lyrics (plain ones) or the one ZS AI used. ai: how ZS AI made the synced lines. */
+export interface LyricsResult { synced: LyricLine[] | null; plain: string | null; source: LyricsSource | null; lang?: string | null; ai?: 'aligned' | 'written' }
 
 export type Quality = 'low' | 'normal' | 'high' | 'zs'
 export type RepeatMode = 'off' | 'all' | 'one'
@@ -85,7 +87,17 @@ export interface Settings {
   globalKeys?: boolean
   /** ZS Lyrics translation language ('' = off). */
   lyricsLang?: string
+  /** ZS Sound: correction for the user's headphones (AutoEQ), null = none. */
+  headphone?: HeadphoneEq | null
+  /** Phone remote on the local network. */
+  remote?: boolean
+  /** Auto-download liked songs and today's ZS Mixes. */
+  autoDownload?: boolean
+  /** ZS AI writes lyrics on its own for songs that have none (else: a button). Default on. */
+  zsAiAuto?: boolean
 }
+
+export interface HeadphoneEq { name: string; source: string; preamp: number; filters: { type: 'LSC' | 'PK' | 'HSC'; fc: number; gain: number; q: number }[] }
 
 export interface SearchAll { top: Collection | null; artists: Collection[]; albums: Collection[]; playlists: Collection[] }
 export type SearchKind = 'artists' | 'albums' | 'playlists'
@@ -122,8 +134,10 @@ declare global {
       suggestions: (q: string) => Promise<string[]>
       radio: (id: string, playlistId?: string) => Promise<Track[]>
       getLyrics: (id: string, t: { title: string; artist: string; duration: number }) => Promise<LyricsResult>
-      saveAiLyrics: (id: string, lines: LyricLine[]) => Promise<boolean>
+      saveAiLyrics: (id: string, lines: LyricLine[], meta: { lang: string | null; mode: 'aligned' | 'written' }) => Promise<boolean>
       translateLyrics: (lines: string[], to: string) => Promise<string[] | null>
+      searchHeadphones: (q: string) => Promise<{ name: string; path: string; source: string }[]>
+      headphoneProfile: (path: string) => Promise<HeadphoneEq | null>
       home: () => Promise<Shelf[]>
       searchAll: (q: string) => Promise<SearchAll>
       moods: () => Promise<{ title: string; items: Mood[] }[]>
@@ -149,6 +163,8 @@ declare global {
       sendCommand: (cmd: RemoteCommand) => void
       onCommand: (cb: (cmd: RemoteCommand) => void) => () => void
       toggleMini: () => void
+      thumbarIcons: (icons: Record<'previous' | 'play' | 'pause' | 'next', string>) => void
+      setRemote: (on: boolean) => Promise<string | null>
       setGlobalKeys: (on: boolean) => void
       startup: (on?: boolean) => Promise<boolean>
       copyImage: (dataUrl: string) => Promise<boolean>

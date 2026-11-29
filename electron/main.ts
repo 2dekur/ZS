@@ -8,6 +8,9 @@ import * as zsbuf from './zsbuffer'
 import { initState, getItem, setItem, flushState, savedSettings } from './state'
 import { importLink } from './importer'
 import * as zslyrics from './zslyrics'
+import * as autoeq from './autoeq'
+import * as remote from './remote'
+import crypto from 'crypto'
 import { setActivity, discordAvailable, type Playing } from './discord'
 import * as offline from './offline'
 import type { Track } from './ytmusic'
@@ -21,7 +24,7 @@ app.setAppUserModelId('com.zsound.app')
 
 // Read before app ready: hardware acceleration can only be switched at launch.
 const prefsFile = path.join(app.getPath('userData'), 'prefs.json')
-function readPrefs(): { hardwareAcceleration: boolean } {
+function readPrefs(): { hardwareAcceleration: boolean; remoteKey?: string } {
   try { return { hardwareAcceleration: true, ...JSON.parse(fs.readFileSync(prefsFile, 'utf8')) } } catch { return { hardwareAcceleration: true } }
 }
 const launchPrefs = readPrefs()
@@ -37,6 +40,7 @@ let tray: Tray | null = null
 let quitting = false
 let lang = 'fr'
 let nowPlaying: Playing | null = null
+let nowPlayingAt = 0
 
 const webPreferences = {
   preload: path.join(__dirname, 'preload.js'),
@@ -94,6 +98,7 @@ function createWindow() {
     mainWindow?.hide()
   })
   mainWindow.on('closed', () => { mainWindow = null })
+  mainWindow.on('show', () => updateThumbar())
   loadRenderer(mainWindow)
 }
 
@@ -253,6 +258,7 @@ app.whenReady().then(() => {
   zslyrics.initLyrics(app.getPath('userData'))
   createTray()
   setGlobalKeys(savedSettings().globalKeys !== false)
+  if (savedSettings().remote) void startRemote()
   if (app.isPackaged) setTimeout(() => loadUpdater().then((u) => u.checkForUpdates()).catch(() => {}), 4000)
 })
 
@@ -268,7 +274,25 @@ function setGlobalKeys(on: boolean) {
 app.on('will-quit', () => globalShortcut.unregisterAll())
 
 app.on('second-instance', showMain)
+// Phone remote: the key lives in prefs.json so the phone's bookmark survives restarts.
+function startRemote() {
+  let key = readPrefs().remoteKey
+  if (!key || !/^[0-9a-f]{64}$/.test(key)) {
+    key = crypto.randomBytes(32).toString('hex')
+    fs.mkdirSync(path.dirname(prefsFile), { recursive: true })
+    fs.writeFileSync(prefsFile, JSON.stringify({ ...readPrefs(), remoteKey: key }))
+  }
+  // Position moves on between now-playing updates: send where the song really is.
+  const state = () => nowPlaying && { ...nowPlaying, position: nowPlaying.position + (nowPlaying.playing ? (Date.now() - nowPlayingAt) / 1000 : 0) }
+  return remote.start(key, state, sendCommand)
+}
+ipcMain.handle('remote:set', async (_e, on) => {
+  if (on !== true) { remote.stop(); return null }
+  return startRemote()
+})
+
 app.on('before-quit', () => {
+  remote.stop()
   quitting = true
   flushState()
   setActivity(null, false)
@@ -316,8 +340,29 @@ ipcMain.handle('update:download', () => loadUpdater().then((u) => u.downloadUpda
 ipcMain.on('update:install', () => { quitting = true; flushState(); loadUpdater().then((u) => u.quitAndInstall(false, true)) })
 
 // Now playing: renderer → tray, mini player, Discord. Commands: tray / mini player → renderer.
+// Taskbar thumbnail buttons (previous / play-pause / next). Icons are drawn by the renderer once.
+let thumbIcons: Record<'previous' | 'play' | 'pause' | 'next', Electron.NativeImage> | null = null
+function updateThumbar() {
+  if (!mainWindow || !thumbIcons || process.platform !== 'win32') return
+  const playing = nowPlaying?.playing === true
+  mainWindow.setThumbarButtons([
+    { tooltip: label('Précédent', 'Previous'), icon: thumbIcons.previous, flags: nowPlaying ? [] : ['disabled'], click: () => sendCommand('previous') },
+    { tooltip: playing ? label('Pause', 'Pause') : label('Lecture', 'Play'), icon: playing ? thumbIcons.pause : thumbIcons.play, flags: nowPlaying ? [] : ['disabled'], click: () => sendCommand('toggle') },
+    { tooltip: label('Suivant', 'Next'), icon: thumbIcons.next, flags: nowPlaying ? [] : ['disabled'], click: () => sendCommand('next') },
+  ])
+}
+ipcMain.on('thumbar:icons', (_e, icons) => {
+  const img = (u: unknown) => nativeImage.createFromDataURL(typeof u === 'string' && u.startsWith('data:image/png;base64,') && u.length < 200_000 ? u : '')
+  thumbIcons = { previous: img(icons?.previous), play: img(icons?.play), pause: img(icons?.pause), next: img(icons?.next) }
+  updateThumbar()
+})
+
 ipcMain.on('np:update', (_e, np) => {
+  const wasPlaying = nowPlaying?.playing
+  const hadTrack = !!nowPlaying
   nowPlaying = np && typeof np.title === 'string' ? np : null
+  nowPlayingAt = Date.now()
+  if (wasPlaying !== nowPlaying?.playing || hadTrack !== !!nowPlaying) updateThumbar()
   updateTray()
   miniWindow?.webContents.send('np:state', nowPlaying)
   setActivity(nowPlaying, savedSettings().discord === true)
@@ -350,8 +395,11 @@ ipcMain.handle('ytm:suggestions', (_e, q) => ytm.suggestions(str(q)).catch(() =>
 ipcMain.handle('ytm:radio', (_e, id, playlistId) => ytm.radio(asId(id), /^[\w-]{2,80}$/.test(playlistId ?? '') ? playlistId : undefined))
 // ZS Lyrics: real lyrics, then saved ZS AI transcriptions; translation under each line.
 ipcMain.handle('lyrics:get', (_e, id, t) => zslyrics.getLyrics(asId(id), { title: str(t?.title), artist: str(t?.artist), duration: Number(t?.duration) || 0 }))
-ipcMain.handle('lyrics:saveAi', (_e, id, lines) => zslyrics.saveAi(asId(id), lines))
+ipcMain.handle('lyrics:saveAi', (_e, id, lines, meta) => zslyrics.saveAi(asId(id), lines, meta))
 ipcMain.handle('lyrics:translate', (_e, lines, to) => zslyrics.translate(lines, to))
+// ZS Sound: headphone correction profiles (AutoEQ).
+ipcMain.handle('autoeq:search', (_e, q) => autoeq.search(str(q, 100)).catch(() => []))
+ipcMain.handle('autoeq:profile', (_e, path) => autoeq.profile(str(path, 300)).catch(() => null))
 ipcMain.handle('ytm:home', () => ytm.home())
 ipcMain.handle('ytm:searchAll', (_e, q) => ytm.searchAll(str(q)))
 ipcMain.handle('ytm:searchKind', (_e, q, kind) => ytm.searchKind(str(q), kind))

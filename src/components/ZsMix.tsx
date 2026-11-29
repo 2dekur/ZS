@@ -2,9 +2,9 @@
 import { useEffect, useState } from 'react'
 import { getDefaultStore, useAtomValue, useSetAtom } from 'jotai'
 import { Play } from 'lucide-react'
-import { playsAtom, likedAtom, recentAtom, settingsAtom, navigateAtom, playContextAtom } from '../store/player'
-import { zsMixSeeds, DAY } from '../audio/insights'
-import { buildMixFor } from '../audio/controller'
+import { playsAtom, likedAtom, recentAtom, settingsAtom, navigateAtom, playContextAtom, autoMixAtom, downloadsAtom } from '../store/player'
+import { zsMixSeeds, localDay } from '../audio/insights'
+import { buildMixFor, cleanAutoMixes } from '../audio/controller'
 import { Header } from './CollectionViews'
 import { Row } from './Cards'
 import TrackList from './TrackList'
@@ -23,7 +23,7 @@ export function ZsLogo({ className = 'w-4 h-4' }: { className?: string }) {
   )
 }
 
-const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / DAY)
+const today = () => localDay()
 let daySeeds: { day: number; seeds: Track[] } | null = null
 
 /** Today's seeds, fixed for the day so "ZS Mix 2" stays the same mix until tomorrow. */
@@ -96,8 +96,29 @@ function ZsMixCard({ seed, n }: { seed: Track; n: number }) {
   )
 }
 
+// Auto downloads: the first 15 songs of each of today's mixes, once a day, when the app is idle.
+function autoDownloadMixes(seeds: Track[]) {
+  const store = getDefaultStore()
+  cleanAutoMixes()
+  const day = today()
+  if (store.get(autoMixAtom).day === day && store.get(autoMixAtom).ids.length) return
+  Promise.all(seeds.map((s) => getMix(s).then((m) => m.slice(0, 15)))).then((lists) => {
+    const done = store.get(downloadsAtom)
+    const fresh = [...new Map(lists.flat().map((t) => [t.id, t])).values()].filter((t) => !done[t.id])
+    // Only what we add here is tracked, so your own downloads are never cleaned up.
+    store.set(autoMixAtom, { day, ids: fresh.map((t) => t.id) })
+    if (fresh.length) window.zsound.download(fresh, store.get(settingsAtom).quality)
+  })
+}
+
 export function ZsMixRow() {
   const seeds = useZsMixSeeds()
+  const auto = useAtomValue(settingsAtom).autoDownload
+  useEffect(() => {
+    if (!auto || !seeds.length) return
+    const id = requestIdleCallback(() => autoDownloadMixes(seeds), { timeout: 5000 })
+    return () => cancelIdleCallback(id)
+  }, [auto, seeds])
   if (!seeds.length) return null
   return <Row title="ZS Mix">{seeds.map((s, i) => <ZsMixCard key={s.id} seed={s} n={i + 1} />)}</Row>
 }

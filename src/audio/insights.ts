@@ -4,6 +4,8 @@ import type { Track, Collection, FollowedArtist } from '../types'
 export interface Play extends Track { at: number; secs: number }
 
 export const DAY = 86_400_000
+/** Day number in local time (changes at local midnight). */
+export const localDay = (now = Date.now()) => Math.floor((now - new Date(now).getTimezoneOffset() * 60_000) / DAY)
 const COUNTS = (p: Play) => p.secs >= 30 || (p.duration > 0 && p.secs >= p.duration * 0.5)
 
 export const toTrack = ({ at: _at, secs: _secs, ...t }: Play): Track => t
