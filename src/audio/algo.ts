@@ -27,6 +27,16 @@ export function trackKey(t: Track) {
   return `${title}|${primaryArtist(t)}`
 }
 
+/** Files that are the same song (same title and main artist, lengths within 3 s), grouped together. */
+export function duplicates(tracks: Track[]): Track[] {
+  const groups = new Map<string, Track[]>()
+  for (const tr of tracks) {
+    const k = trackKey(tr)
+    groups.set(k, [...(groups.get(k) ?? []), tr])
+  }
+  return [...groups.values()].flatMap((g) => g.filter((a) => g.some((b) => b !== a && Math.abs(a.duration - b.duration) <= 3)))
+}
+
 const SETTINGS: Record<AlgoMode, { likedBonus: number; novelty: number; seedArtistMax: number; gap: number; consensus: number }> = {
   style: { likedBonus: 0.6, novelty: -0.2, seedArtistMax: 3, gap: 1, consensus: 0.25 },
   balanced: { likedBonus: 0.4, novelty: 0.15, seedArtistMax: 2, gap: 2, consensus: 0.3 },

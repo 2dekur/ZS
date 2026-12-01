@@ -48,8 +48,8 @@ export function CollectionCard({ item }: { item: Collection }) {
       onClick={() => navigate(artist ? { kind: 'artist', id: item.id } : { kind: 'collection', id: item.id })}
     >
       <div className={`relative mb-2 overflow-hidden ${artist ? 'rounded-full' : 'rounded-xl'}`}>
-        <div className={isYtEditorial(item.id) ? 'yt-crop' : ''}>
-          <Cover src={item.thumbnail} size={320} className="cover-zoom w-full aspect-square" rounded={artist ? 'rounded-full' : 'rounded-xl'} />
+        <div>
+          <Cover src={item.thumbnail} size={320} yt={isYtEditorial(item.id)} className="cover-zoom w-full aspect-square" rounded={artist ? 'rounded-full' : 'rounded-xl'} />
         </div>
       </div>
       <div className="text-sm text-zs-text truncate hl">{item.title}</div>

@@ -5,7 +5,7 @@ import { searchQueryAtom, searchResultsAtom, isSearchingAtom, playMixAtom, navig
 import TrackList from './TrackList'
 import { CollectionCard, Row } from './Cards'
 import { MoodGrid } from './DiscoverViews'
-import { Cover, Skeleton, cleanSubtitle } from './ui'
+import { Cover, Skeleton, cleanSubtitle, isYtEditorial } from './ui'
 import { useT } from '../i18n'
 import type { Collection, SearchAll, SearchKind } from '../types'
 
@@ -180,7 +180,7 @@ export default function SearchView() {
                   className="glass lift group relative p-5 cursor-pointer max-w-md"
                   onClick={() => navigate(topItem.id.startsWith('UC') ? { kind: 'artist', id: topItem.id } : { kind: 'collection', id: topItem.id })}
                 >
-                  <Cover src={topItem.thumbnail} size={240} className="w-24 h-24 mb-4" rounded={topItem.id.startsWith('UC') ? 'rounded-full' : 'rounded-xl'} />
+                  <Cover src={topItem.thumbnail} size={240} yt={isYtEditorial(topItem.id)} className="w-24 h-24 mb-4" rounded={topItem.id.startsWith('UC') ? 'rounded-full' : 'rounded-xl'} />
                   <div className="text-2xl font-semibold text-zs-text truncate">{topItem.title}</div>
                   <div className="text-sm text-zs-muted truncate mt-1">{cleanSubtitle(topItem.subtitle)}</div>
                 </div>

@@ -1,15 +1,12 @@
 Nouveautés
-- Nouveau logo Zsound : un Z lumineux sur fond nuit, net à toutes les tailles
-- Tes fichiers du PC : ajoute un dossier (MP3, FLAC, M4A, OGG, WAV) dans Bibliothèque > Sur ce PC
-- Mode karaoké, au choix (Paramètres) : un bouton micro baisse la voix pour chanter par-dessus
-- ZS Spatial pour casque : le son vient de devant toi, moins de fatigue (Paramètres)
-- Lecture aléatoire intelligente, au choix : des recommandations glissées dans tes playlists mélangées
-- Partage une phrase : clic droit sur une ligne de paroles, une image est copiée pour ta story
-- Playlists : ta propre pochette, une description, des dossiers, la recherche et le tri
-- Import de plusieurs playlists d'un coup : colle tous tes liens Spotify ou Deezer
-- Raccourcis clavier personnalisables (Paramètres)
-- Notification de son, au choix (désactivée par défaut)
+- Écoute à plusieurs : tes amis sur le même Wi-Fi ouvrent un lien (ou scannent le QR code) et entendent la même chose au même moment, sans rien installer (Paramètres)
+- Mix du moment : tes sons du matin, de l'après-midi, du soir ou de la nuit, avec des nouveautés qui collent (Bibliothèque > Pour toi)
+- Couleurs de la pochette : le fond prend la couleur la plus vive du son en cours, avec un fondu doux
+- Paroles : taille du texte réglable et décalage à corriger pour chaque son (passe la souris sur les paroles)
+- Plein écran : mode « paroles seules »
+- Sur ce PC : modifie le titre, l'artiste, l'album et la pochette d'un fichier (clic droit), sans toucher à tes fichiers
+- Sur ce PC : repère les doublons dans tes dossiers
 
 Correctifs
-- Un clic sur un artiste en featuring (ex. « BOJAN, AVIE ») ouvre bien sa page
-- Plein écran : le bouton Traduction ne recouvre plus le bouton fermer
+- Pochettes des playlists YouTube Music : de nouveau en taille normale, avec le logo ZS
+- La ligne « Source : LyricFind » n'apparaît plus dans les paroles

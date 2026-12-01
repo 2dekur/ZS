@@ -126,7 +126,7 @@ function broadcast() {
   const t = store.get(currentTrackAtom)
   const e = el()
   window.zsound.nowPlaying(t ? {
-    title: t.title, artist: t.artist, thumbnail: t.thumbnail, playing: store.get(isPlayingAtom),
+    id: t.id, title: t.title, artist: t.artist, thumbnail: t.thumbnail, playing: store.get(isPlayingAtom),
     duration: Number.isFinite(e.duration) ? e.duration : t.duration, position: e.currentTime,
   } : null)
 }

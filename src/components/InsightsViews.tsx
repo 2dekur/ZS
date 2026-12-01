@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { Repeat, History, Compass, CircleArrowDown, Copy, Sparkles } from 'lucide-react'
-import { playsAtom, likedAtom, weeklyAtom, downloadsAtom, showToastAtom } from '../store/player'
-import { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } from '../audio/insights'
-import { buildMix } from '../audio/algo'
+import { Repeat, History, Compass, CircleArrowDown, Copy, Sparkles, SunMoon } from 'lucide-react'
+import { playsAtom, likedAtom, weeklyAtom, momentAtom, downloadsAtom, showToastAtom } from '../store/player'
+import { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY, localDay, momentOf, momentTracks } from '../audio/insights'
+import { buildMix, interleave } from '../audio/algo'
 import { profile } from '../audio/controller'
 import { Header } from './CollectionViews'
 import TrackList from './TrackList'
@@ -12,6 +12,7 @@ import { useT, type T } from '../i18n'
 import type { SmartId, Track } from '../types'
 
 const SMART: Record<SmartId, { Icon: typeof Repeat; from: string; to: string }> = {
+  moment: { Icon: SunMoon, from: '#3d6dff', to: '#3a1f8f' },
   repeat: { Icon: Repeat, from: '#1c3fb8', to: '#0b2a6b' },
   forgotten: { Icon: History, from: '#2d3f8f', to: '#141d45' },
   weekly: { Icon: Compass, from: '#2a5bf0', to: '#123087' },
@@ -30,16 +31,19 @@ export function SmartView({ id }: { id: SmartId }) {
   const plays = useAtomValue(playsAtom)
   const liked = useAtomValue(likedAtom)
   const [weekly, setWeekly] = useAtom(weeklyAtom)
+  const [moment, setMoment] = useAtom(momentAtom)
   const [building, setBuilding] = useState(false)
   const t = useT()
   const now = Date.now()
   const week = isoWeek(now)
+  const mkey = `${localDay(now)}:${momentOf(new Date(now).getHours())}`
 
   const tracks = useMemo<Track[]>(() => {
     if (id === 'repeat') return onRepeat(plays, now)
     if (id === 'forgotten') return forgottenFavorites(plays, liked, now)
+    if (id === 'moment') return moment?.key === mkey ? moment.tracks : []
     return weekly?.week === week ? weekly.tracks : []
-  }, [id, plays, liked, weekly, week]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, plays, liked, weekly, week, moment, mkey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Weekly discoveries: radios of your top artists, run through the ZS algorithm in Discovery mode,
   // without anything you've ever played. Built once per week.
@@ -56,6 +60,21 @@ export function SmartView({ id }: { id: SmartId }) {
       })
       .finally(() => setBuilding(false))
   }, [id, week]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mix of the moment: your songs of this time of day, with one new song that fits every 3 (radios of the top 3).
+  useEffect(() => {
+    if (id !== 'moment' || moment?.key === mkey || building) return
+    const base = momentTracks(plays, liked, now)
+    if (!base.length) return
+    setBuilding(true)
+    Promise.all(base.slice(0, 3).map((s) => window.zsound.radio(s.id).catch(() => [] as Track[])))
+      .then((radios) => {
+        const p = profile()
+        p.recentIds = new Set(base.map((x) => x.id))
+        setMoment({ key: mkey, tracks: interleave(base, buildMix(base[0], radios, p, 'balanced', 12), 3) })
+      })
+      .finally(() => setBuilding(false))
+  }, [id, mkey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const name = t(`smart.${id}` as const)
   return (

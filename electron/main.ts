@@ -10,7 +10,9 @@ import { importLink } from './importer'
 import * as zslyrics from './zslyrics'
 import * as autoeq from './autoeq'
 import * as remote from './remote'
+import * as together from './together'
 import * as local from './local'
+import { vividColor } from './color'
 import crypto from 'crypto'
 import { setActivity, discordAvailable, type Playing } from './discord'
 import * as offline from './offline'
@@ -209,10 +211,7 @@ async function coverColor(url: string): Promise<[number, number, number] | null>
   const small = url.replace(/=w\d+-h\d+/, '=w16-h16')
   const img = nativeImage.createFromBuffer(Buffer.from(await (await net.fetch(small)).arrayBuffer()))
   if (img.isEmpty()) return null
-  const px = img.resize({ width: 8, height: 8 }).toBitmap()
-  let r = 0, g = 0, b = 0, n = 0
-  for (let i = 0; i < px.length; i += 4) { b += px[i]; g += px[i + 1]; r += px[i + 2]; n++ }
-  return [Math.round(r / n), Math.round(g / n), Math.round(b / n)]
+  return vividColor(img.resize({ width: 16, height: 16 }).toBitmap())
 }
 
 // --- updates: check only, the user decides to download ---
@@ -293,6 +292,23 @@ function startRemote() {
   const state = () => nowPlaying && { ...nowPlaying, position: nowPlaying.position + (nowPlaying.playing ? (Date.now() - nowPlayingAt) / 1000 : 0) }
   return remote.start(key, state, sendCommand)
 }
+// Listen together: friends on the same Wi-Fi hear what plays here, in sync, from a link (AAC: every browser plays it).
+ipcMain.handle('together:set', async (_e, on) => {
+  if (on !== true) { together.stop(); return null }
+  const state = () => nowPlaying?.id ? {
+    id: nowPlaying.id, title: nowPlaying.title, artist: nowPlaying.artist, thumbnail: nowPlaying.thumbnail, duration: nowPlaying.duration,
+    playing: nowPlaying.playing, position: nowPlaying.position + (nowPlaying.playing ? (Date.now() - nowPlayingAt) / 1000 : 0),
+  } : null
+  return together.start(state, (id, range) => {
+    // handleAudio remembers the last quality asked for (prefetch uses it): the guests' AAC must not change yours.
+    const keep = lastQuality
+    const res = handleAudio(new Request(`zsa://stream/${id}?q=high`, { headers: range ? { range } : {} }))
+    lastQuality = keep
+    return res
+  })
+})
+ipcMain.handle('together:info', () => ({ url: together.link(), listeners: together.listeners() }))
+
 ipcMain.handle('remote:set', async (_e, on) => {
   if (on !== true) { remote.stop(); return null }
   return startRemote()
@@ -300,6 +316,7 @@ ipcMain.handle('remote:set', async (_e, on) => {
 
 app.on('before-quit', () => {
   remote.stop()
+  together.stop()
   quitting = true
   flushState()
   setActivity(null, false)
@@ -437,6 +454,11 @@ ipcMain.handle('local:add', async (e) => {
 })
 ipcMain.handle('local:remove', (_e, dir) => (local.folders().includes(dir) ? local.removeFolder(dir) : local.list()))
 ipcMain.handle('local:rescan', () => local.scan())
+ipcMain.handle('local:edit', (_e, id, patch) => {
+  const list = local.editTrack(asId(id), patch ?? {})
+  mainWindow?.webContents.send('local:changed')
+  return list
+})
 
 ipcMain.handle('backup:open', async (e) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, {

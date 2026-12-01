@@ -113,6 +113,47 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   assert.equal(moved.next, '', 'the old action loses it')
 }
 
+{
+  // Cover colour: the vivid hue wins over a big grey area; black-and-white keeps the ZS blue.
+  const { vividColor } = await import('../electron/color.ts')
+  const bgra = (pixels: [number, number, number][]) => new Uint8Array(pixels.flatMap(([r, g, b]) => [b, g, r, 255]))
+  const grey = Array.from({ length: 200 }, (): [number, number, number] => [120, 118, 115])
+  const red = Array.from({ length: 56 }, (): [number, number, number] => [200, 30, 40])
+  const [r, g, b] = vividColor(bgra([...grey, ...red]))!
+  assert.ok(r > 200 && g < 90 && b < 90, `red cover gives red, got ${r},${g},${b}`)
+  assert.equal(vividColor(bgra(grey)), null, 'grey cover keeps the ZS blue')
+  assert.equal(vividColor(bgra([...grey, [255, 255, 255], [0, 0, 0]])), null)
+}
+
+{
+  // Mix of the moment: only plays from the same time of day count; likes top it up.
+  const { momentOf, momentTracks } = await import('../src/audio/insights.ts')
+  assert.equal(momentOf(8), 'morning')
+  assert.equal(momentOf(14), 'afternoon')
+  assert.equal(momentOf(20), 'evening')
+  assert.equal(momentOf(2), 'night')
+  const at = (h: number, daysAgo: number) => { const d = new Date(2026, 10, 30, h); return d.getTime() - daysAgo * 86_400_000 }
+  const tr = (id: string) => ({ id, title: id, artist: 'A', album: '', duration: 180, thumbnail: '' })
+  const now = at(8, 0)
+  const log = [
+    { ...tr('m1'), at: at(9, 1), secs: 180 }, { ...tr('m1'), at: at(7, 2), secs: 180 },
+    { ...tr('m2'), at: at(10, 40), secs: 180 },
+    { ...tr('e1'), at: at(21, 1), secs: 180 }, { ...tr('e1'), at: at(20, 2), secs: 180 }, { ...tr('e1'), at: at(19, 3), secs: 180 },
+  ]
+  const ids = momentTracks(log, [tr('l1')], now).map((t) => t.id)
+  assert.deepEqual(ids, ['m1', 'm2', 'l1'], 'morning plays only, most played first, then a like')
+}
+
+{
+  // Duplicates on this PC: same song (feat. tag ignored, accents ignored), lengths within 3 s; a remix length is not one.
+  const { duplicates } = await import('../src/audio/algo.ts')
+  const f = (id: string, title: string, artist: string, duration: number) => ({ id, title, artist, album: '', duration, thumbnail: '' })
+  const ids = duplicates([
+    f('a', 'Bébé', 'Nino', 180), f('b', 'Bebe (feat. X)', 'Nino', 182), f('c', 'Bébé', 'Nino', 240), f('d', 'Other', 'Nino', 180),
+  ]).map((t) => t.id)
+  assert.deepEqual(ids, ['a', 'b'])
+}
+
 // Insights: stats + smart playlists from the play log.
 const { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } = await import('../src/audio/insights.ts')
 const now = Date.UTC(2026, 10, 26, 20)

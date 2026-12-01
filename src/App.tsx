@@ -12,7 +12,7 @@ import { StatsView, DownloadsView, SmartView } from './components/InsightsViews'
 import { ZsMixView } from './components/ZsMix'
 import { ReleasesView, HistoryView, MoodView } from './components/DiscoverViews'
 import NowPlaying from './components/NowPlaying'
-import LocalView from './components/LocalView'
+import LocalView, { LocalEditDialog } from './components/LocalView'
 import RightPanel from './components/RightPanel'
 import Player from './components/Player'
 import ContextMenu from './components/ContextMenu'
@@ -45,6 +45,7 @@ export default function App() {
   const view = useAtomValue(viewAtom)
   return (
     <div className="app-root flex flex-col h-screen text-zs-text overflow-hidden select-none">
+      <div className="dyn-wash" aria-hidden />
       <Titlebar />
       <div className="flex flex-1 min-h-0 overflow-hidden gap-3 px-3 pb-3">
         <Sidebar />
@@ -55,6 +56,7 @@ export default function App() {
       </div>
       <Player />
       <ContextMenu />
+      <LocalEditDialog />
       <Toast />
       <UpdateNotice />
       <NowPlaying />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
-import { Check, Sparkles, RotateCw, Download, LoaderCircle, Upload, Search } from 'lucide-react'
+import { Check, Sparkles, RotateCw, Download, LoaderCircle, Upload, Search, Copy } from 'lucide-react'
 import {
   settingsAtom, streamMetaAtom, EQ_BANDS, EQ_PRESETS, appInfoAtom, updateStateAtom,
   likedAtom, playlistsAtom, followedAtom, playsAtom, showToastAtom, karaokeAtom,
@@ -141,6 +141,57 @@ function Remote() {
           {qr ? <img src={qr} alt={t('rc.qr')} className="w-36 h-36 rounded-2xl bg-white p-2 flex-shrink-0" /> : <div className="w-36 h-36 rounded-2xl skeleton flex-shrink-0" />}
           <div className="min-w-0 space-y-2">
             <p className="text-sm text-zs-text">{t('rc.scan')}</p>
+            <p className="text-xs text-zs-muted">{t('rc.firewall')}</p>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+// Listen together: friends on the same Wi-Fi open the link (or scan the QR code) and hear what plays here, in sync.
+// A new link each time it is turned on; it stops with Zsound.
+function Together() {
+  const [url, setUrl] = useState<string | null>(null)
+  const [on, setOn] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [qr, setQr] = useState('')
+  const [count, setCount] = useState(0)
+  const toast = useSetAtom(showToastAtom)
+  const t = useT()
+
+  useEffect(() => { void window.zsound.togetherInfo().then((i) => { setOn(!!i.url); setUrl(i.url) }) }, [])
+  useEffect(() => {
+    if (!url) { setQr(''); return }
+    let live = true
+    void import('qrcode').then((QR) => QR.toString(url, { type: 'svg', margin: 1, color: { dark: '#05070d', light: '#ffffff' } }))
+      .then((svg) => { if (live) setQr(`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`) })
+    const id = setInterval(() => { void window.zsound.togetherInfo().then((i) => { if (live) setCount(i.listeners) }) }, 3000)
+    return () => { live = false; clearInterval(id) }
+  }, [url])
+
+  const toggle = async (v: boolean) => {
+    setOn(v)
+    const u = await window.zsound.setTogether(v)
+    setUrl(u)
+    setFailed(v && !u)
+  }
+
+  return (
+    <>
+      <Line label={t('tg.title')} desc={t('tg.desc')}>
+        <Toggle label={t('tg.title')} on={on} onChange={(v) => void toggle(v)} />
+      </Line>
+      {on && failed && <p className="text-xs text-zs-muted py-2">{t('rc.noLan')}</p>}
+      {on && url && (
+        <div className="flex items-center gap-5 pt-3">
+          {qr ? <img src={qr} alt={t('rc.qr')} className="w-36 h-36 rounded-2xl bg-white p-2 flex-shrink-0" /> : <div className="w-36 h-36 rounded-2xl skeleton flex-shrink-0" />}
+          <div className="min-w-0 space-y-2">
+            <p className="text-sm text-zs-text">{t('tg.scan')}</p>
+            <button type="button" onClick={() => { void navigator.clipboard.writeText(url).then(() => toast(t('tg.copied'))) }} className="chip h-8 px-3 text-xs inline-flex items-center gap-1.5">
+              <Copy className="w-3.5 h-3.5" />{t('tg.copy')}
+            </button>
+            <p className="text-xs text-zs-accent-light">{t('tg.count', { n: count })}</p>
             <p className="text-xs text-zs-muted">{t('rc.firewall')}</p>
           </div>
         </div>
@@ -473,6 +524,7 @@ export default function SettingsView() {
 
       <Section title={t('rc.title')} desc={t('rc.desc')}>
         <Remote />
+        <Together />
       </Section>
 
       <Section title={t('upd.title')}>

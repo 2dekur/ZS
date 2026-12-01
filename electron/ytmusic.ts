@@ -211,7 +211,8 @@ export function lyrics(videoId: string): Promise<string | null> {
     const j = await call('browse', { browseId: id })
     const shelf = j.contents?.sectionListRenderer?.contents?.[0]?.musicDescriptionShelfRenderer
     const body = text(shelf?.description)
-    return body ? `${body}\n\n${text(shelf?.footer)}`.trim() : null
+    // The footer is only the provider credit ("Source : LyricFind"), not a lyric line.
+    return body?.trim() || null
   })
 }
 

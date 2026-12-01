@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { ListStart, ListEnd, Radio, Heart, ListPlus, Disc3, Trash, Plus, ChevronLeft, UserRound, CircleArrowDown } from 'lucide-react'
+import { ListStart, ListEnd, Radio, Heart, ListPlus, Disc3, Trash, Plus, ChevronLeft, UserRound, CircleArrowDown, PencilLine } from 'lucide-react'
 import {
   contextMenuAtom, playNextAtom, addToQueueAtom, likedIdsAtom, toggleLikeAtom, playlistsAtom,
   addToPlaylistAtom, createPlaylistAtom, removeFromPlaylistAtom, navigateAtom, playMixAtom, showToastAtom,
-  downloadsAtom, settingsAtom,
+  downloadsAtom, settingsAtom, editLocalAtom,
 } from '../store/player'
 import { useT } from '../i18n'
 
@@ -26,6 +26,7 @@ export default function ContextMenu() {
   const playlists = useAtomValue(playlistsAtom)
   const playNext = useSetAtom(playNextAtom)
   const addToQueue = useSetAtom(addToQueueAtom)
+  const setEditLocal = useSetAtom(editLocalAtom)
   const toggleLike = useSetAtom(toggleLikeAtom)
   const addToPlaylist = useSetAtom(addToPlaylistAtom)
   const createPlaylist = useSetAtom(createPlaylistAtom)
@@ -112,6 +113,7 @@ export default function ContextMenu() {
           {isLocal ? null : downloads[track.id]?.status === 'done'
             ? <Item icon={<Trash className="w-4 h-4" />} label={t('dl.remove')} onClick={done(() => window.zsound.removeDownload(track.id))} />
             : <Item icon={<CircleArrowDown className="w-4 h-4" />} label={t('dl.download')} onClick={done(() => window.zsound.download([track], quality))} />}
+          {isLocal && <Item icon={<PencilLine className="w-4 h-4" />} label={t('loc.edit')} onClick={done(() => setEditLocal(track))} />}
           {playlistId && index != null && (
             <Item icon={<Trash className="w-4 h-4" />} label={t('menu.removePlaylist')} onClick={done(() => removeFromPlaylist({ id: playlistId, index }))} />
           )}

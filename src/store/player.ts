@@ -51,6 +51,8 @@ export const skipsAtom = persist<{ tracks: Record<string, number>; artists: Reco
 /** Local listening log for ZS Wrapped and smart playlists (never leaves the PC). */
 export const playsAtom = persist<Play[]>('plays', [])
 export const weeklyAtom = persist<{ week: string; tracks: Track[] } | null>('weekly', null)
+/** Mix of the moment, built once per day and time of day (session). */
+export const momentAtom = atom<{ key: string; tracks: Track[] } | null>(null)
 /** Tracks downloaded automatically for today's ZS Mixes (cleaned up the next day unless liked or in a playlist). */
 export const autoMixAtom = persist<{ day: number; ids: string[] }>('autoMix', { day: 0, ids: [] })
 
@@ -109,6 +111,8 @@ export const playTokenAtom = atom(0)
 export const searchQueryAtom = atom('')
 export const searchResultsAtom = atom<Track[]>([])
 export const isSearchingAtom = atom(false)
+/** The file of "On this PC" whose info is being edited (dialog open while set). */
+export const editLocalAtom = atom<Track | null>(null)
 export const contextMenuAtom = atom<{ x: number; y: number; track: Track; playlistId?: string; index?: number } | null>(null)
 export const toastAtom = atom<{ msg: string; id: number } | null>(null)
 const playedAtom = atom<{ track: Track; fromQueue: boolean }[]>([])

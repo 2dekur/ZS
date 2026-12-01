@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { AudioLines, CircleArrowDown, CircleCheck } from 'lucide-react'
 import { contextMenuAtom, navigateAtom, downloadsAtom, settingsAtom, showToastAtom } from '../store/player'
@@ -18,9 +18,81 @@ export function sized(src: string | undefined, px: number) {
   return src?.replace(/=w\d+-h\d+/, `=w${px}-h${px}`)
 }
 
-export function Cover({ src, size = 96, className = '', rounded = 'rounded-lg' }: { src?: string; size?: number; className?: string; rounded?: string }) {
+// YouTube Music's editorial covers carry its round logo in the top-left corner (centre ~5.9 % in, radius ~3.7 %).
+// Repaint it with the background colour around it and put the ZS mark there: once per cover, kept as a blob URL.
+const zsCovers = new Map<string, Promise<string | null>>()
+const Z_PATH = 'M 318 318 H 706 L 318 706 H 706'
+export function zsCover(url: string): Promise<string | null> {
+  let hit = zsCovers.get(url)
+  if (!hit) {
+    hit = (async () => {
+      const data = await window.zsound.coverData(url)
+      if (!data) return null
+      const img = new Image()
+      img.src = data
+      await img.decode()
+      const W = img.naturalWidth
+      const c = document.createElement('canvas')
+      c.width = W
+      c.height = img.naturalHeight
+      const g = c.getContext('2d', { willReadFrequently: true })!
+      g.drawImage(img, 0, 0)
+      const cx = W * 0.059, cy = W * 0.059
+      // Background: median of a ring of pixels just outside the logo.
+      const ch: number[][] = [[], [], []]
+      for (let a = 0; a < 32; a++) {
+        const x = Math.round(cx + Math.cos((a / 32) * 2 * Math.PI) * W * 0.07)
+        const y = Math.round(cy + Math.sin((a / 32) * 2 * Math.PI) * W * 0.07)
+        if (x < 1 || y < 1) continue
+        const p = g.getImageData(x, y, 1, 1).data
+        for (let k = 0; k < 3; k++) ch[k].push(p[k])
+      }
+      const mid = ch.map((v) => v.sort((p, q) => p - q)[v.length >> 1] ?? 128)
+      g.fillStyle = `rgb(${mid.join(',')})`
+      g.beginPath()
+      g.arc(cx, cy, W * 0.05, 0, 2 * Math.PI)
+      g.fill()
+      // ZS mark: night tile with the glowing Z, the size of the old logo.
+      const s = W * 0.07
+      const tile = g.createLinearGradient(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
+      tile.addColorStop(0, '#121a44')
+      tile.addColorStop(1, '#05081a')
+      g.fillStyle = tile
+      g.beginPath()
+      g.roundRect(cx - s / 2, cy - s / 2, s, s, s * 0.28)
+      g.fill()
+      g.save()
+      g.translate(cx, cy)
+      g.scale((s * 0.6) / 504, (s * 0.6) / 504)
+      g.translate(-512, -512)
+      g.strokeStyle = '#9cc4ff'
+      g.lineWidth = 116
+      g.lineCap = 'round'
+      g.lineJoin = 'round'
+      g.shadowColor = 'rgba(106,166,255,0.9)'
+      g.shadowBlur = 60
+      g.stroke(new Path2D(Z_PATH))
+      g.restore()
+      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.92))
+      return blob ? URL.createObjectURL(blob) : null
+    })().catch(() => null)
+    zsCovers.set(url, hit)
+  }
+  return hit
+}
+
+export function Cover({ src, size = 96, className = '', rounded = 'rounded-lg', yt = false }: { src?: string; size?: number; className?: string; rounded?: string; yt?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null)
+  const [clean, setClean] = useState<{ from: string; to: string } | null>(null)
   const url = sized(src, size)
+  useEffect(() => {
+    if (!yt || !url) return
+    let live = true
+    void zsCover(url).then((to) => { if (live) setClean({ from: url, to: to ?? url }) })
+    return () => { live = false }
+  }, [yt, url])
+  if (yt && url && clean?.from !== url) return <div className={`${className} ${rounded} flex-shrink-0 bg-zs-surface`} />
+  const shown = yt && clean ? clean.to : url
   if (!url || failed === url) {
     return (
       <div className={`${className} ${rounded} flex items-center justify-center flex-shrink-0`} style={{ background: 'linear-gradient(135deg, rgba(42,91,240,0.35), #0b1020)' }}>
@@ -28,7 +100,19 @@ export function Cover({ src, size = 96, className = '', rounded = 'rounded-lg' }
       </div>
     )
   }
-  return <img src={url} alt="" draggable={false} loading="lazy" decoding="async" onError={() => setFailed(url)} className={`${className} ${rounded} object-cover flex-shrink-0 bg-zs-surface`} />
+  return <img src={shown} alt="" draggable={false} loading="lazy" decoding="async" onError={() => setFailed(url)} className={`${className} ${rounded} object-cover flex-shrink-0 bg-zs-surface`} />
+}
+
+/** A picked image as a centred square JPEG data URL (playlist and file covers). null when it is not an image. */
+export async function squareJpeg(file: File, px = 512): Promise<string | null> {
+  const bmp = await createImageBitmap(file).catch(() => null)
+  if (!bmp) return null
+  const side = Math.min(bmp.width, bmp.height)
+  const c = document.createElement('canvas')
+  c.width = c.height = px
+  c.getContext('2d')!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, px, px)
+  bmp.close()
+  return c.toDataURL('image/jpeg', 0.86)
 }
 
 export function IconBtn({ onClick, title, active, disabled, className = '', children }: {
@@ -176,7 +260,7 @@ export function trackDrop(onTrack: (track: Track) => void, setOver?: (on: boolea
   }
 }
 
-// YouTube Music's own playlists carry its logo in the top-left corner: zoom from the bottom-right to crop it out.
+// YouTube Music's own playlists (their covers carry its logo: Cover yt swaps it for the ZS mark).
 export const isYtEditorial = (id: string) => /^(VL)?RDCLAK/.test(id)
 export const cleanSubtitle = (s: string) => s.replace(/^YouTube Music\s*•\s*/, '')
 

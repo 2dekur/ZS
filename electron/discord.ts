@@ -6,7 +6,7 @@ const CLIENT_ID = ''
 
 export const discordAvailable = () => CLIENT_ID !== ''
 
-export interface Playing { title: string; artist: string; thumbnail: string; playing: boolean; duration: number; position: number }
+export interface Playing { id?: string; title: string; artist: string; thumbnail: string; playing: boolean; duration: number; position: number }
 
 let sock: net.Socket | null = null
 let ready = false

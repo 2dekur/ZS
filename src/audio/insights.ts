@@ -70,6 +70,25 @@ export function onRepeat(log: Play[], now: number, limit = 30): Track[] {
     .map((c) => c.track)
 }
 
+export type Moment = 'morning' | 'afternoon' | 'evening' | 'night'
+export const momentOf = (hour: number): Moment => (hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 17 ? 'afternoon' : hour >= 17 && hour < 22 ? 'evening' : 'night')
+
+/** "Mix of the moment" base: what you usually play at this time of day (last 60 days; the last 2 weeks count double),
+ *  topped up with likes when the history is thin. */
+export function momentTracks(log: Play[], liked: Track[], now: number, limit = 20): Track[] {
+  const m = momentOf(new Date(now).getHours())
+  const score = new Map<string, { track: Track; score: number }>()
+  for (const p of log) {
+    if (p.at < now - 60 * DAY || !COUNTS(p) || momentOf(new Date(p.at).getHours()) !== m) continue
+    const s = score.get(p.id) ?? { track: toTrack(p), score: 0 }
+    s.score += p.at >= now - 14 * DAY ? 2 : 1
+    score.set(p.id, s)
+  }
+  const out = [...score.values()].sort((a, b) => b.score - a.score).map((s) => s.track).slice(0, limit)
+  for (const t of liked) if (out.length < Math.min(limit, 10) && !out.some((x) => x.id === t.id)) out.push(t)
+  return out
+}
+
 /** "Forgotten favorites": liked or often-played tracks you haven't played for 30 days. */
 export function forgottenFavorites(log: Play[], liked: Track[], now: number, limit = 30): Track[] {
   const all = playCounts(log)

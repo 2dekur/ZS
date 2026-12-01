@@ -44,14 +44,16 @@
       radial-gradient(900px 560px at 108% 112%, rgba(30, 58, 138, 0.18), transparent 60%),
       var(--zs-bg);
   }
-  /* Dynamic colour: a soft wash of the current cover's colour over the ZS blue base (one repaint per track). */
-  .app-root::before {
-    content: '';
+  /* Dynamic colour: a wash of the current cover's most vivid colour over the ZS blue base, top right and behind the
+     player. One flat colour shaped by a mask, so the 1.2 s fade between songs repaints this one layer only. */
+  .dyn-wash {
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    background: radial-gradient(900px 520px at 70% -8%, rgb(var(--dyn, 42 91 240) / 0.22), transparent 65%);
+    background-color: rgb(var(--dyn, 42 91 240) / 0.3);
+    -webkit-mask-image: radial-gradient(1000px 560px at 72% -10%, #000, transparent 70%), radial-gradient(900px 260px at 50% 108%, rgba(0, 0, 0, 0.7), transparent 70%);
+    transition: background-color 1.2s ease;
   }
 }
 
@@ -178,8 +180,6 @@
 
   .zs-badge { color: var(--zs-accent-light); letter-spacing: 0.04em; }
 
-  /* Crops the YouTube Music logo (top-left corner) out of its editorial covers. */
-  .yt-crop { transform: scale(1.14); transform-origin: 100% 100%; }
 
   /* Drag & drop: line above the row a track would land on, glow on a playlist that accepts it. */
   .drop-line { box-shadow: inset 0 2px 0 var(--zs-accent-light); }

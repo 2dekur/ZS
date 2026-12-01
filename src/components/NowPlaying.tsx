@@ -1,8 +1,8 @@
 // Full-screen Now Playing: big cover, controls and synced lyrics. Esc or the arrow closes it.
 import { useEffect } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { Play, Pause, SkipBack, SkipForward, Heart, ChevronDown, LoaderCircle } from 'lucide-react'
-import { nowPlayingOpenAtom, currentTrackAtom, isPlayingAtom, isBufferingAtom, likedIdsAtom, toggleLikeAtom } from '../store/player'
+import { Play, Pause, SkipBack, SkipForward, Heart, ChevronDown, LoaderCircle, Captions } from 'lucide-react'
+import { nowPlayingOpenAtom, currentTrackAtom, isPlayingAtom, isBufferingAtom, likedIdsAtom, toggleLikeAtom, settingsAtom } from '../store/player'
 import { next, previous } from '../audio/controller'
 import { Seekbar } from './Player'
 import { LyricsView, TranslateMenu, KaraokeButton } from './Lyrics'
@@ -16,6 +16,8 @@ export default function NowPlaying() {
   const buffering = useAtomValue(isBufferingAtom)
   const liked = useAtomValue(likedIdsAtom).has(track?.id ?? '')
   const toggleLike = useSetAtom(toggleLikeAtom)
+  const [settings, setSettings] = useAtom(settingsAtom)
+  const only = settings.lyricsOnly === true
   const t = useT()
 
   // The window follows the overlay: full screen while it is open.
@@ -40,11 +42,31 @@ export default function NowPlaying() {
         <ChevronDown className="w-6 h-6" />
       </IconBtn>
 
-      {/* Positioned by a wrapper: TranslateMenu is `relative` itself, which would beat `absolute` here. */}
-      <div className="absolute top-5 right-6 z-10 flex items-center gap-2"><KaraokeButton /><TranslateMenu /></div>
+      {only && (
+        <div className="absolute top-6 left-20 right-[22rem] z-10 min-w-0">
+          <div className="text-lg font-semibold truncate">{track.title}</div>
+          <ArtistLink track={track} className="text-sm text-zs-muted truncate" />
+        </div>
+      )}
 
-      <div className="relative h-full grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-16 px-[6vw] py-[8vh] items-center">
-        <div className="flex flex-col items-center gap-7 min-w-0">
+      {/* Positioned by a wrapper: TranslateMenu is `relative` itself, which would beat `absolute` here. */}
+      <div className="absolute top-5 right-6 z-10 flex items-center gap-2">
+        <button
+          type="button"
+          aria-pressed={only}
+          title={t(only ? 'ly.withCover' : 'ly.only')}
+          aria-label={t(only ? 'ly.withCover' : 'ly.only')}
+          onClick={() => setSettings((s) => ({ ...s, lyricsOnly: !only }))}
+          className={`chip w-8 h-8 !p-0 shrink-0 inline-flex items-center justify-center ${only ? 'on' : ''}`}
+        >
+          <Captions className="w-4 h-4" />
+        </button>
+        <KaraokeButton />
+        <TranslateMenu />
+      </div>
+
+      <div className={`relative h-full grid items-center ${only ? 'grid-cols-1 px-[14vw] py-[6vh]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-16 px-[6vw] py-[8vh]'}`}>
+        <div className={`flex flex-col items-center gap-7 min-w-0 ${only ? 'hidden' : ''}`}>
           <Cover key={track.id} src={track.thumbnail} size={1080} className="cover-in w-[min(52vh,34vw)] aspect-square shadow-2xl" rounded="rounded-3xl" />
           <div className="w-[min(52vh,34vw)] min-w-0">
             <div className="flex items-center gap-3">

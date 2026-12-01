@@ -65,17 +65,21 @@ function detectLang(id: string, text: string): Promise<string | null> {
   return hit
 }
 
+// Provider credit ("Source : LyricFind") that lyrics cached before 0.0.9 kept as their last line.
+const CREDIT = /^\s*sources?\s*:/i
+const noCredit = (lines: LyricLine[]) => lines.filter((l) => !CREDIT.test(l.text))
+
 export async function getLyrics(id: string, t: { title: string; artist: string; duration: number }): Promise<LyricsResult> {
   const [synced, yt] = await Promise.all([syncedLyrics(id, t), ytm.lyrics(id).catch(() => null)])
   if (synced) return { synced, plain: null, source: 'lrclib' }
   const ai = readAi(id)
-  if (ai?.mode === 'aligned') return { synced: ai.lines, plain: null, source: 'zsai', lang: ai.lang, ai: 'aligned' }
+  if (ai?.mode === 'aligned') return { synced: noCredit(ai.lines), plain: null, source: 'zsai', lang: ai.lang, ai: 'aligned' }
   const plain: [string | null, LyricsSource] | null = yt
     ? [yt, 'youtube']
     : await plainLyrics(id, t).then((p) => (p ? [p, 'lrclib' as const] : null))
   const found = plain ?? (await geniusLyrics(t, httpFetch).then((g) => (g ? [g, 'genius' as const] as [string, LyricsSource] : null)).catch(() => null))
   if (found?.[0]) return { synced: null, plain: found[0], source: found[1], lang: await detectLang(id, found[0]) }
-  if (ai) return { synced: ai.lines, plain: null, source: 'zsai', lang: ai.lang, ai: 'written' }
+  if (ai) return { synced: noCredit(ai.lines), plain: null, source: 'zsai', lang: ai.lang, ai: 'written' }
   return { synced: null, plain: null, source: null }
 }
 

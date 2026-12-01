@@ -6,7 +6,7 @@ import {
   createPlaylistAtom, backAtom, showToastAtom, movePlaylistTrackAtom, updatePlaylistAtom,
 } from '../store/player'
 import TrackList from './TrackList'
-import { Cover, IconBtn, Skeleton, formatTime, DownloadAll, isYtEditorial, cleanSubtitle } from './ui'
+import { Cover, IconBtn, Skeleton, formatTime, DownloadAll, isYtEditorial, cleanSubtitle, squareJpeg } from './ui'
 import { useT } from '../i18n'
 import type { CollectionPage, Track } from '../types'
 
@@ -104,7 +104,7 @@ export function CollectionView({ id }: { id: string }) {
       <Header
         cover={
           <div className="w-48 h-48 flex-shrink-0 overflow-hidden rounded-2xl shadow-2xl">
-            <div className={isYtEditorial(id) ? 'yt-crop' : ''}><Cover src={page.thumbnail} size={544} className="w-48 h-48" rounded="rounded-none" /></div>
+            <Cover src={page.thumbnail} size={544} yt={isYtEditorial(id)} className="w-48 h-48" rounded="rounded-none" />
           </div>
         }
         kind={t(isAlbum ? 'col.album' : 'col.playlist')}
@@ -184,13 +184,8 @@ export function PlaylistView({ id }: { id: string }) {
   // Your own cover: any image, cropped square and saved as a 512 px JPEG.
   const pickCover = async (file: File | undefined) => {
     if (!file) return
-    const bmp = await createImageBitmap(file).catch(() => null)
-    if (!bmp) return
-    const side = Math.min(bmp.width, bmp.height)
-    const c = document.createElement('canvas')
-    c.width = c.height = 512
-    c.getContext('2d')!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 512, 512)
-    update({ id, patch: { cover: c.toDataURL('image/jpeg', 0.86) } })
+    const cover = await squareJpeg(file)
+    if (cover) update({ id, patch: { cover } })
   }
 
   // Search and sort inside the playlist; drag & drop reordering only in your own order.

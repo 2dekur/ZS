@@ -104,6 +104,10 @@ export interface Settings {
   zsAiAuto?: boolean
   /** ZS Spatial: headphone crossfeed (sound in front of you, less fatigue). */
   spatial?: boolean
+  /** Lyrics text size (1 = normal). */
+  lyricsScale?: number
+  /** Full screen shows the lyrics alone, without the big cover. */
+  lyricsOnly?: boolean
   /** Shows the karaoke button (lyrics and full screen). Off by default. */
   karaoke?: boolean
   /** Smart shuffle: shuffle also slips in recommendations (one every 4 songs). */
@@ -122,9 +126,9 @@ export interface Mood { title: string; params: string; color: string }
 export interface FollowedArtist { id: string; name: string; thumbnail: string }
 
 export interface DownloadState { status: 'queued' | 'downloading' | 'done' | 'error' | 'removed'; progress?: number }
-export type SmartId = 'repeat' | 'forgotten' | 'weekly'
+export type SmartId = 'moment' | 'repeat' | 'forgotten' | 'weekly'
 
-export interface NowPlaying { title: string; artist: string; thumbnail: string; playing: boolean; duration: number; position: number }
+export interface NowPlaying { id?: string; title: string; artist: string; thumbnail: string; playing: boolean; duration: number; position: number }
 export type RemoteCommand = 'toggle' | 'next' | 'previous' | 'volup' | 'voldown'
 
 export type View =
@@ -160,6 +164,11 @@ declare global {
       localAdd: () => Promise<Track[] | null>
       localRemove: (dir: string) => Promise<Track[]>
       localRescan: () => Promise<Track[]>
+      /** Listen together: starts (link for the friends) or stops the sharing server. */
+      setTogether: (on: boolean) => Promise<string | null>
+      togetherInfo: () => Promise<{ url: string | null; listeners: number }>
+      /** Title/artist/album ('' = the file's own tag) and cover (JPEG data URL, null = remove), inside Zsound only. */
+      localEdit: (id: string, patch: { title?: string; artist?: string; album?: string; cover?: string | null }) => Promise<Track[]>
       onLocalChanged: (cb: () => void) => () => void
       headphoneProfile: (path: string) => Promise<HeadphoneEq | null>
       home: () => Promise<Shelf[]>

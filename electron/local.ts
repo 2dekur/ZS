@@ -14,9 +14,12 @@ const MIME: Record<string, string> = {
 const MAX_FILES = 20_000
 
 interface LocalTrack extends Track { path: string; mtime: number; codec: string; kbps: number; sampleRate: number; lossless: boolean }
-interface Index { folders: string[]; tracks: Record<string, LocalTrack> }
+/** What the user changed in Zsound (the audio files themselves are never written). `cover`: version of a picked cover. */
+export interface LocalEdit { title?: string; artist?: string; album?: string; cover?: number }
+interface Index { folders: string[]; tracks: Record<string, LocalTrack>; edits?: Record<string, LocalEdit> }
 
 let file = ''
+let coverDir = ''
 let index: Index = { folders: [], tracks: {} }
 const covers = new Map<string, { mime: string; data: Uint8Array } | null>()
 
@@ -24,6 +27,7 @@ export const idOf = (p: string) => `L${crypto.createHash('sha1').update(p.toLowe
 
 export function initLocal(userData: string) {
   file = path.join(userData, 'local.json')
+  coverDir = path.join(userData, 'local-covers')
   try { index = { folders: [], tracks: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) } } catch { /* first run */ }
 }
 
@@ -32,7 +36,49 @@ const save = () => fs.writeFileSync(file, JSON.stringify(index))
 export const has = (id: string) => typeof id === 'string' && Object.hasOwn(index.tracks, id)
 export const folders = () => index.folders
 const strip = ({ path: _p, mtime: _m, codec: _c, kbps: _k, sampleRate: _s, lossless: _l, ...t }: LocalTrack): Track => t
-export const list = (): Track[] => Object.values(index.tracks).sort((a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album) || a.title.localeCompare(b.title)).map(strip)
+function shown(t: LocalTrack): Track {
+  const e = index.edits?.[t.id]
+  if (!e) return strip(t)
+  return {
+    ...strip(t),
+    ...(e.title && { title: e.title }),
+    ...(e.artist && { artist: e.artist }),
+    ...(e.album && { album: e.album }),
+    ...(e.cover && { thumbnail: `zsa://cover/${t.id}?v=${e.cover}` }),
+  }
+}
+export const list = (): Track[] => Object.values(index.tracks).map(shown).sort((a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album) || a.title.localeCompare(b.title))
+
+const field = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 200) : undefined)
+/** Changes a file's title, artist, album or cover inside Zsound. '' gives the file's own tag back; cover null removes
+ *  the picked one. The cover comes as a JPEG/PNG data URL (resized by the app), at most 2 MB. */
+export function editTrack(id: string, patch: { title?: unknown; artist?: unknown; album?: unknown; cover?: unknown }): Track[] {
+  if (!has(id)) return list()
+  const e: LocalEdit = { ...index.edits?.[id] }
+  for (const k of ['title', 'artist', 'album'] as const) {
+    const v = field(patch[k])
+    if (v === undefined) continue
+    if (v) e[k] = v
+    else delete e[k]
+  }
+  const pic = path.join(coverDir, `${id}.jpg`)
+  if (patch.cover === null) {
+    fs.rmSync(pic, { force: true })
+    delete e.cover
+  } else if (typeof patch.cover === 'string') {
+    const m = patch.cover.match(/^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/)
+    if (m && m[2].length < 2_800_000) {
+      fs.mkdirSync(coverDir, { recursive: true })
+      fs.writeFileSync(pic, Buffer.from(m[2], 'base64'))
+      e.cover = Date.now()
+    }
+  }
+  covers.delete(id)
+  index.edits = { ...index.edits, [id]: e }
+  if (!Object.keys(e).length) delete index.edits[id]
+  save()
+  return list()
+}
 
 function walk(dir: string, out: string[]) {
   let entries: fs.Dirent[]
@@ -120,6 +166,10 @@ export function serve(id: string, rangeHeader: string | null): Response {
 export async function cover(id: string): Promise<Response> {
   const t = index.tracks[id]
   if (!t) return new Response(null, { status: 404 })
+  if (!covers.has(id) && index.edits?.[id]?.cover) {
+    const data = await fs.promises.readFile(path.join(coverDir, `${id}.jpg`)).catch(() => null)
+    if (data) covers.set(id, { mime: data[0] === 0x89 ? 'image/png' : 'image/jpeg', data })
+  }
   if (!covers.has(id)) {
     const { parseFile } = await import('music-metadata')
     const pic = await parseFile(t.path, { duration: false }).then((m) => m.common.picture?.[0]).catch(() => undefined)

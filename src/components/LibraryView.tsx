@@ -138,7 +138,7 @@ export default function LibraryView() {
       </div>
       <h2 className="text-xl font-semibold text-zs-text mt-10 mb-3">{t('lib.forYou')}</h2>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
-        {(['repeat', 'forgotten', 'weekly'] as const).map((id) => (
+        {(['moment', 'repeat', 'forgotten', 'weekly'] as const).map((id) => (
           <button key={id} type="button" onClick={() => navigate({ kind: 'smart', id })} className="card lift group p-2.5 rounded-2xl text-left">
             <SmartCover id={id} size="w-full aspect-square mb-2" icon="w-10 h-10" />
             <div className="text-sm text-zs-text truncate hl">{t(`smart.${id}` as const)}</div>

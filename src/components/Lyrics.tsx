@@ -1,7 +1,7 @@
 // ZS Lyrics view: synced lines (or plain text), the chosen translation under each line, and ZS AI for songs with none.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { Languages, ChevronDown, Check, Sparkles, LoaderCircle, Mic } from 'lucide-react'
+import { Languages, ChevronDown, Check, Sparkles, LoaderCircle, Mic, Minus, Plus } from 'lucide-react'
 import { currentTrackAtom, settingsAtom, isPlayingAtom, karaokeAtom, showToastAtom } from '../store/player'
 import { events, current as currentEl } from '../audio/engine'
 import { seek } from '../audio/controller'
@@ -89,7 +89,7 @@ export function TranslateMenu({ className = '' }: { className?: string }) {
 
 // Karaoke: the words of the line being sung light up one by one. With ZS AI timings each word lights exactly
 // when it is sung; otherwise the timing is spread over the line by length (lyrics only carry a start per line).
-function KaraokeLine({ text, start, next, words }: { text: string; start: number; next?: number; words?: { t: number; w: string }[] }) {
+function KaraokeLine({ text, start, next, words, shift = 0 }: { text: string; start: number; next?: number; words?: { t: number; w: string }[]; shift?: number }) {
   const [now, setNow] = useState(() => currentEl().currentTime)
   useEffect(() => {
     const on = () => setNow(currentEl().currentTime)
@@ -97,7 +97,7 @@ function KaraokeLine({ text, start, next, words }: { text: string; start: number
     return () => events.removeEventListener('timeupdate', on)
   }, [])
   if (words?.length) {
-    return <>{words.map((x, i) => <span key={i} className={x.t <= now + 0.1 ? 'kara-on' : undefined}>{x.w}{i < words.length - 1 ? ' ' : ''}</span>)}</>
+    return <>{words.map((x, i) => <span key={i} className={x.t + shift <= now + 0.1 ? 'kara-on' : undefined}>{x.w}{i < words.length - 1 ? ' ' : ''}</span>)}</>
   }
   const end = Math.min(next ?? Infinity, start + Math.max(1.2, text.length * 0.075))
   const p = Math.min(1, Math.max(0, (now + 0.15 - start) / Math.max(0.5, end - start)))
@@ -113,14 +113,14 @@ function KaraokeLine({ text, start, next, words }: { text: string; start: number
   )
 }
 
-function SyncedLines({ lines, tr, big, onShare }: { lines: LyricLine[]; tr: string[] | null; big?: boolean; onShare: (text: string, translation?: string) => void }) {
+function SyncedLines({ lines, tr, big, scale, shift, onShare }: { lines: LyricLine[]; tr: string[] | null; big?: boolean; scale: number; shift: number; onShare: (text: string, translation?: string) => void }) {
   const [active, setActive] = useState(-1)
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const onTime = () => {
-      // A small lead so the line is on screen as it starts, not after.
-      const now = currentEl().currentTime + 0.15
+      // A small lead so the line is on screen as it starts, not after. `shift`: the user's timing fix for this song.
+      const now = currentEl().currentTime + 0.15 - shift
       let i = lines.findIndex((l) => l.time > now) - 1
       if (i === -2) i = lines.length - 1
       setActive(i)
@@ -128,7 +128,7 @@ function SyncedLines({ lines, tr, big, onShare }: { lines: LyricLine[]; tr: stri
     onTime()
     events.addEventListener('timeupdate', onTime)
     return () => events.removeEventListener('timeupdate', onTime)
-  }, [lines])
+  }, [lines, shift])
 
   // Scroll only when the line leaves the middle band: one smooth scroll every few lines instead of every line (CPU).
   useEffect(() => {
@@ -147,14 +147,15 @@ function SyncedLines({ lines, tr, big, onShare }: { lines: LyricLine[]; tr: stri
           key={`${l.time}-${i}`}
           type="button"
           data-line={i}
-          onClick={() => seek(l.time)}
+          onClick={() => seek(Math.max(0, l.time + shift))}
           onContextMenu={(e) => { e.preventDefault(); onShare(l.text, tr?.[i]) }}
-          className={`text-left font-semibold ${big ? 'text-[34px] leading-tight' : 'text-[19px] leading-snug'} ${
+          style={{ fontSize: (big ? 34 : 19) * scale }}
+          className={`text-left font-semibold ${big ? 'leading-tight' : 'leading-snug'} ${
             i === active ? 'text-zs-text/55' : i < active ? 'text-zs-text/40 hover:text-zs-text/70' : 'text-zs-text/60 hover:text-zs-text'
           }`}
         >
-          {i === active && l.text ? <KaraokeLine text={l.text} start={l.time} next={lines[i + 1]?.time} words={l.words} /> : l.text || '♪'}
-          {tr?.[i] && <span className={`block font-medium mt-1 ${big ? 'text-[20px]' : 'text-[14px]'} ${i === active ? 'text-zs-text/85' : 'text-zs-text/45'}`}>{tr[i]}</span>}
+          {i === active && l.text ? <KaraokeLine text={l.text} start={l.time + shift} next={lines[i + 1] && lines[i + 1].time + shift} words={l.words} shift={shift} /> : l.text || '♪'}
+          {tr?.[i] && <span style={{ fontSize: (big ? 20 : 14) * scale }} className={`block font-medium mt-1 ${i === active ? 'text-zs-text/85' : 'text-zs-text/45'}`}>{tr[i]}</span>}
         </button>
       ))}
     </div>
@@ -177,6 +178,51 @@ function rememberArtistLang(artist: string, lang: string) {
     map[mainArtist(artist)] = lang
     localStorage.setItem(AI_LANG_KEY, JSON.stringify(map))
   } catch { /* storage full or blocked: just not remembered */ }
+}
+
+// Timing fix per song ("the lyrics are 0.5 s early"): seconds added to every line, kept for the last 500 songs.
+const SHIFT_KEY = 'zs.lyShift'
+function readShift(id: string): number {
+  try { return Number(JSON.parse(localStorage.getItem(SHIFT_KEY) ?? '{}')[id]) || 0 } catch { return 0 }
+}
+function saveShift(id: string, v: number) {
+  try {
+    const map = JSON.parse(localStorage.getItem(SHIFT_KEY) ?? '{}')
+    delete map[id]
+    if (v) map[id] = v
+    const keys = Object.keys(map)
+    for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete map[k]
+    localStorage.setItem(SHIFT_KEY, JSON.stringify(map))
+  } catch { /* storage blocked: the fix lasts this session only */ }
+}
+
+const SCALES = [0.85, 1, 1.15, 1.3, 1.5]
+
+/** Text size and timing fix, shown at the bottom of the lyrics while the pointer is over them. */
+function LyricsTools({ big, shift, onShift }: { big?: boolean; shift: number | null; onShift: (v: number) => void }) {
+  const [settings, setSettings] = useAtom(settingsAtom)
+  const t = useT()
+  const at = SCALES.indexOf(settings.lyricsScale ?? 1)
+  const size = (d: number) => setSettings((s) => ({ ...s, lyricsScale: SCALES[Math.min(SCALES.length - 1, Math.max(0, (at < 0 ? 1 : at) + d))] }))
+  const btn = 'w-8 h-8 rounded-full inline-flex items-center justify-center text-zs-muted hover:text-zs-accent-light hover:bg-white/[0.07] disabled:opacity-30'
+  return (
+    <div className={`sticky ${big ? 'bottom-6' : 'bottom-1'} flex justify-end pointer-events-none`}>
+      <div className="lg pointer-events-auto flex items-center gap-0.5 px-1 h-10 rounded-full opacity-0 group-hover/ly:opacity-100 focus-within:opacity-100 transition-opacity">
+        <button type="button" className={btn} title={t('ly.smaller')} aria-label={t('ly.smaller')} disabled={at === 0} onClick={() => size(-1)}><span className="text-[11px] font-semibold">A</span></button>
+        <button type="button" className={btn} title={t('ly.bigger')} aria-label={t('ly.bigger')} disabled={at === SCALES.length - 1} onClick={() => size(1)}><span className="text-[16px] font-semibold">A</span></button>
+        {shift !== null && (
+          <>
+            <span className="w-px h-4 bg-white/10 mx-1" />
+            <button type="button" className={btn} title={t('ly.earlier')} aria-label={t('ly.earlier')} onClick={() => onShift(shift - 0.25)}><Minus className="w-3.5 h-3.5" /></button>
+            <button type="button" title={t('ly.shiftReset')} onClick={() => onShift(0)} className={`min-w-[3.25rem] text-xs tabular-nums ${shift ? 'text-zs-accent-light' : 'text-zs-muted'}`}>
+              {`${shift > 0 ? '+' : shift < 0 ? '−' : ''}${Math.abs(shift).toLocaleString(undefined, { minimumFractionDigits: 2 })} s`}
+            </button>
+            <button type="button" className={btn} title={t('ly.later')} aria-label={t('ly.later')} onClick={() => onShift(shift + 0.25)}><Plus className="w-3.5 h-3.5" /></button>
+          </>
+        )}
+      </div>
+    </div>
+  )
 }
 
 export function LyricsView({ big }: { big?: boolean }) {
@@ -259,6 +305,16 @@ export function LyricsView({ big }: { big?: boolean }) {
 
   const lines = tr?.key === trKey ? tr.lines : null
 
+  const scale = settings.lyricsScale ?? 1
+  const [shift, setShift] = useState({ id: '', v: 0 })
+  const shiftNow = shift.id === track?.id ? shift.v : track ? readShift(track.id) : 0
+  const moveShift = (v: number) => {
+    if (!track) return
+    const n = Math.round(Math.max(-10, Math.min(10, v)) * 100) / 100
+    saveShift(track.id, n)
+    setShift({ id: track.id, v: n })
+  }
+
   const toast = useSetAtom(showToastAtom)
   // Right-click a line: a share image (cover, line, translation, Zsound) is copied, ready to paste anywhere.
   const share = (text: string, translation?: string) => {
@@ -310,18 +366,29 @@ export function LyricsView({ big }: { big?: boolean }) {
       )}
     </div>
   )
-  if (r.synced) return <>{badge}<SyncedLines lines={r.synced} tr={lines} big={big} onShare={share} /></>
+  if (r.synced) {
+    return (
+      <div className="group/ly">
+        {badge}
+        <SyncedLines lines={r.synced} tr={lines} big={big} scale={scale} shift={shiftNow} onShare={share} />
+        <LyricsTools big={big} shift={shiftNow} onShift={moveShift} />
+      </div>
+    )
+  }
   return (
+    <div className="group/ly">
     <div className={`select-text fade-in ${big ? 'py-[20vh] space-y-3' : 'space-y-2'}`}>
       {syncing === track.id && (
         <p className="zs-badge inline-flex items-center gap-1.5 text-xs font-semibold"><LoaderCircle className="w-3.5 h-3.5 animate-spin" />{t('ly.aiSyncing')}</p>
       )}
       {r.plain!.split('\n').map((row, i) => (
-        <p key={i} onContextMenu={(e) => { e.preventDefault(); if (row.trim()) share(row, lines?.[i]) }} className={`text-zs-text ${big ? 'text-[24px] leading-snug' : 'text-[16px] leading-7'}`}>
+        <p key={i} onContextMenu={(e) => { e.preventDefault(); if (row.trim()) share(row, lines?.[i]) }} style={{ fontSize: (big ? 24 : 16) * scale }} className={`text-zs-text ${big ? 'leading-snug' : 'leading-[1.75]'}`}>
           {row || ' '}
-          {lines?.[i] && <span className={`block text-zs-text/45 ${big ? 'text-[17px]' : 'text-[13.5px]'}`}>{lines[i]}</span>}
+          {lines?.[i] && <span style={{ fontSize: (big ? 17 : 13.5) * scale }} className="block text-zs-text/45">{lines[i]}</span>}
         </p>
       ))}
+    </div>
+    <LyricsTools big={big} shift={null} onShift={moveShift} />
     </div>
   )
 }
