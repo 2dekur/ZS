@@ -10,9 +10,11 @@ const ortBase = new URL(self.location.protocol.startsWith('http') ? '/ort/' : '.
   wasm: `${ortBase}ort-wasm-simd-threaded.asyncify.wasm`,
 }
 
-// 'base': lyrics ready in about the time the song plays ('small' is slower than the song on most GPUs).
-// (The _timestamped export can time every word, but measured ~5x slower: not worth it.)
+// 'base' for writing and syncing alike. Measured against LRCLIB timings on 3 rap tracks: 'tiny' was only 17% faster and
+// up to 1 s less accurate. (The _timestamped export can time every word, but measured ~5x slower: not worth it.)
 const MODEL = 'onnx-community/whisper-base'
+// Four 30 s windows per GPU pass instead of one at a time: measured 1.6x faster, same lines, same memory.
+const BATCH = 4
 
 // Languages rap and pop are mostly sung in. Whisper base often mistakes a Dutch or German track over a beat for
 // Romanian or Welsh: rarer languages must win clearly to be picked (the user can still force one).
@@ -82,7 +84,7 @@ async function run(job: number, pcm: Float32Array, forced?: string) {
     post({ type: 'progress', stage: 'write', language })
     // Segment timestamps (fast); zsai.ts spreads each segment's words over its time span.
     // 3 s overlap between 30 s windows (measured: Whisper 40% faster than 5 s, same lines).
-    const out = await p(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 3, task: 'transcribe', ...(language ? { language } : {}) })
+    const out = await p(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 3, batch_size: BATCH, task: 'transcribe', ...(language ? { language } : {}) })
     post({ type: 'done', chunks: out.chunks ?? [], language })
   } catch (err) {
     pipe = null

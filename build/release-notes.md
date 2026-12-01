@@ -1,12 +1,11 @@
 Nouveautés
-- Écoute à plusieurs : tes amis sur le même Wi-Fi ouvrent un lien (ou scannent le QR code) et entendent la même chose au même moment, sans rien installer (Paramètres)
-- Mix du moment : tes sons du matin, de l'après-midi, du soir ou de la nuit, avec des nouveautés qui collent (Bibliothèque > Pour toi)
-- Couleurs de la pochette : le fond prend la couleur la plus vive du son en cours, avec un fondu doux
-- Paroles : taille du texte réglable et décalage à corriger pour chaque son (passe la souris sur les paroles)
-- Plein écran : mode « paroles seules »
-- Sur ce PC : modifie le titre, l'artiste, l'album et la pochette d'un fichier (clic droit), sans toucher à tes fichiers
-- Sur ce PC : repère les doublons dans tes dossiers
+- Nouvelle interface : une seule surface, plus de cadres séparés. Les listes s'effacent en fondu sous les titres et vers le lecteur, comme sur les apps Apple
+- Boutons plus sobres : rien ne se soulève au survol, un léger retour quand tu cliques
+- ZS AI synchronise les paroles 1,6 fois plus vite (même précision) et rend la mémoire deux fois plus tôt
+- ZS AI s'active ou se désactive dans Paramètres : désactivée, elle ne tourne jamais et n'utilise aucune mémoire
+- ZS Guard : sur les sons très forts, les crêtes sont arrondies au lieu d'être coupées net par la carte son. Fini les petits craquements, le reste du son reste identique au bit près
 
 Correctifs
-- Pochettes des playlists YouTube Music : de nouveau en taille normale, avec le logo ZS
-- La ligne « Source : LyricFind » n'apparaît plus dans les paroles
+- Une page qui plante n'emporte plus toute l'app : la musique continue et un bouton « Réessayer » la recharge
+- Si l'affichage plante (mémoire, pilote graphique), Zsound se relance tout seul au lieu de rester sur une fenêtre vide
+- ZS Quality décrit maintenant exactement le flux joué

@@ -62,7 +62,7 @@ export function Row({ title, children }: { title: string; children: React.ReactN
   return (
     <section>
       <h2 className="text-[22px] font-semibold text-zs-text mb-4 px-1">{title}</h2>
-      <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-thin -mx-1">{children}</div>
+      <div className="row-fade flex gap-2 overflow-x-auto pb-2 scrollbar-thin -mx-1 pr-10">{children}</div>
     </section>
   )
 }

@@ -27,7 +27,7 @@ function WinBtn({ onClick, label, className = '', children }: { onClick: () => v
       type="button"
       aria-label={label}
       onClick={onClick}
-      className={`titlebar-no-drag w-11 h-10 flex items-center justify-center text-zs-muted hover:text-zs-accent-light hover:bg-white/[0.06] transition-colors ${className}`}
+      className={`titlebar-no-drag w-11 h-10 flex items-center justify-center text-zs-muted hover:text-zs-text hover:bg-white/[0.06] transition-colors ${className}`}
     >
       {children}
     </button>
@@ -48,8 +48,7 @@ export default function Titlebar() {
           aria-label={t('nav.back')}
           disabled={!canGoBack}
           onClick={() => back()}
-          className="ml-3 w-7 h-7 rounded-full flex items-center justify-center text-zs-text hover:bg-white/10 disabled:opacity-30"
-          style={{ background: 'var(--glass-strong)' }}
+          className="ml-3 w-7 h-7 rounded-full flex items-center justify-center text-zs-muted hover:text-zs-text hover:bg-white/[0.07] active:scale-95 transition disabled:opacity-30 disabled:pointer-events-none"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>

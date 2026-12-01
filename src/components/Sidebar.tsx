@@ -53,7 +53,7 @@ export default function Sidebar() {
   }
 
   return (
-    <aside className="panel w-64 flex-shrink-0 flex flex-col pt-4 px-3 pb-[var(--dock)] gap-1">
+    <aside className="sidebar w-60 flex-shrink-0 flex flex-col pt-2 px-3 pb-[var(--dock)] gap-0.5">
       {NAV.map(({ kind, key, Icon }) => (
         <button key={kind} type="button" onClick={() => navigate({ kind })} className={`nav-item ${view.kind === kind ? 'active' : ''}`}>
           <Icon className="w-5 h-5" />
@@ -63,12 +63,12 @@ export default function Sidebar() {
 
       <div className="mt-4 mb-1 px-3 flex items-center justify-between">
         <span className="text-[11px] font-semibold text-zs-muted uppercase tracking-widest">{t('nav.yourMusic')}</span>
-        <button type="button" title={t('lib.newPlaylist')} aria-label={t('lib.newPlaylist')} onClick={newPlaylist} className="text-zs-muted hover:text-zs-accent-light">
+        <button type="button" title={t('lib.newPlaylist')} aria-label={t('lib.newPlaylist')} onClick={newPlaylist} className="text-zs-muted hover:text-zs-text">
           <Plus className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col gap-0.5">
+      <div className="edge-fade flex-1 overflow-y-auto scrollbar-thin flex flex-col gap-0.5 py-1">
         <button
           type="button"
           onClick={() => navigate({ kind: 'liked' })}
@@ -88,7 +88,7 @@ export default function Sidebar() {
         {[...new Set(playlists.map((p) => p.folder).filter((f): f is string => !!f))].sort().map((folder) => (
           <div key={folder}>
             <button type="button" onClick={() => setClosed((c) => ({ ...c, [folder]: !c[folder] }))} className="lib-item group">
-              <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--glass-strong)', boxShadow: 'var(--rim)' }}>
+              <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(255,255,255,0.06)' }}>
                 <Folder className="w-4 h-4 text-zs-accent-light" />
               </div>
               <div className="min-w-0 flex-1 text-left text-sm text-zs-text truncate hl">{folder}</div>

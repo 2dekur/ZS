@@ -38,7 +38,7 @@ function SectionTitle({ title, onClear }: { title: string; onClear?: () => void 
   return (
     <div className="flex items-center justify-between mb-2 gap-2">
       <h3 className="text-[11px] font-semibold text-zs-muted uppercase tracking-widest truncate">{title}</h3>
-      {onClear && <button type="button" onClick={onClear} className="text-xs text-zs-muted hover:text-zs-accent-light flex-shrink-0">{t('queue.clear')}</button>}
+      {onClear && <button type="button" onClick={onClear} className="text-xs text-zs-muted hover:text-zs-text flex-shrink-0">{t('queue.clear')}</button>}
     </div>
   )
 }
@@ -123,7 +123,7 @@ export default function RightPanel() {
   const t = useT()
   if (panel === 'none') return null
   return (
-    <aside className="panel w-80 flex-shrink-0 flex flex-col overflow-hidden slide-in">
+    <aside className="inspector w-80 flex-shrink-0 flex flex-col overflow-hidden slide-in">
       <div className="flex items-center justify-between gap-2 px-4 h-12 flex-shrink-0">
         <h2 className="text-sm font-semibold text-zs-text truncate min-w-0">{t(panel === 'queue' ? 'player.queue' : 'player.lyrics')}</h2>
         {panel === 'lyrics' && <div className="ml-auto flex items-center gap-1.5 shrink-0"><KaraokeButton /><TranslateMenu /></div>}
@@ -131,7 +131,7 @@ export default function RightPanel() {
           <X className="w-4 h-4" />
         </IconBtn>
       </div>
-      <div className="flex-1 overflow-y-auto scrollbar-thin px-3 pb-[var(--dock)]">
+      <div className="edge-fade flex-1 overflow-y-auto scrollbar-thin px-3 pb-[var(--dock)]">
         {panel === 'queue' ? <QueuePanel /> : <LyricsView />}
       </div>
     </aside>

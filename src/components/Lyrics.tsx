@@ -272,6 +272,8 @@ export function LyricsView({ big }: { big?: boolean }) {
   const started = useRef<string | null>(null)
   useEffect(() => {
     if (!playing || !track || res?.id !== track.id || started.current === track.id) return
+    // ZS AI turned off in Settings: no syncing, no writing, nothing loaded.
+    if (settingsRef.current.zsAi === false) return
     const r = res.r
     const token = live.current
     if (r.plain && !r.synced) {
@@ -340,10 +342,14 @@ export function LyricsView({ big }: { big?: boolean }) {
     return (
       <div className="flex flex-col items-start gap-3 pt-1">
         <p className="text-sm text-zs-muted">{t(ai?.stage === 'error' ? 'ly.aiFail' : 'lyrics.none')}</p>
-        <button type="button" onClick={() => write(track.id, ++live.current, artistLang(track.artist))} className="btn-primary h-9 px-4 gap-1.5 text-sm">
-          <Sparkles className="w-4 h-4" />{t('ly.aiOffer')}
-        </button>
-        <p className="text-xs text-zs-muted">{t('ly.aiOfferNote')}</p>
+        {settings.zsAi !== false && (
+          <>
+            <button type="button" onClick={() => write(track.id, ++live.current, artistLang(track.artist))} className="btn-primary h-9 px-4 gap-1.5 text-sm">
+              <Sparkles className="w-4 h-4" />{t('ly.aiOffer')}
+            </button>
+            <p className="text-xs text-zs-muted">{t('ly.aiOfferNote')}</p>
+          </>
+        )}
       </div>
     )
   }
@@ -351,7 +357,7 @@ export function LyricsView({ big }: { big?: boolean }) {
   const badge = r.ai && (
     <div className={`zs-badge flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-semibold ${big ? 'mt-[24vh] -mb-[26vh]' : 'mt-1 -mb-[28vh]'}`}>
       <Sparkles className="w-3.5 h-3.5" />{t(r.ai === 'aligned' ? 'ly.aiSynced' : 'ly.aiResult')}
-      {r.ai === 'written' && (
+      {r.ai === 'written' && settings.zsAi !== false && (
         <label className="inline-flex items-center gap-1.5 font-medium text-zs-muted">
           · {t('ly.aiLang')}
           <select

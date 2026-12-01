@@ -156,7 +156,7 @@ let jobs = 0
 type Done = { chunks: Chunk[]; language: string | null }
 const waiting = new Map<number, { onProgress: (s: AiStage, pct?: number) => void; resolve: (d: Done) => void; reject: (e: Error) => void }>()
 
-// The model holds GPU memory and RAM (~GBs): the worker is closed 30 s after its last job, everything is given back.
+// The model holds GPU memory and RAM: the worker is closed 15 s after its last job, everything is given back.
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 function releaseWhenIdle() {
   clearTimeout(idleTimer)
@@ -164,7 +164,16 @@ function releaseWhenIdle() {
     if (waiting.size) return
     worker?.terminate()
     worker = null
-  }, 30_000)
+  }, 15_000)
+}
+
+/** ZS AI turned off: stops what is running now and gives all its memory back at once. */
+export function stopAi() {
+  clearTimeout(idleTimer)
+  worker?.terminate()
+  worker = null
+  for (const w of waiting.values()) w.reject(new Error('ZS AI off'))
+  waiting.clear()
 }
 
 function getWorker() {

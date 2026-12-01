@@ -1,6 +1,7 @@
 import { EQ_BANDS } from '../store/player'
 import type { Settings } from '../types'
 import { loudnessCompensation } from './zsloudness'
+import { GUARD_IN, guardCurve } from './guard'
 
 // Three decks: the playing one, the next track (armed early: skip = instant switch) and the one just left
 // (kept loaded: going back = instant switch). The next track can also crossfade in, or start with no gap.
@@ -41,6 +42,7 @@ let hpFilters: BiquadFilterNode[] = []
 let hpKey = ''
 // Output stage: master -> [karaoke] -> [ZS Spatial] -> speakers. A mode that is off is not in the path (no CPU).
 let master: GainNode
+let guardIn: GainNode
 let karaokeOn = false
 let routeKey = ''
 let karaokeChain: { input: AudioNode; output: AudioNode } | null = null
@@ -98,6 +100,13 @@ function graph(): AudioContext {
   compHigh.connect(hpOut)
   hpOut.connect(dry)
   master = c.createGain()
+  guardIn = c.createGain()
+  guardIn.gain.value = GUARD_IN
+  const shaper = c.createWaveShaper()
+  shaper.curve = guardCurve()
+  shaper.oversample = 'none' // the identity part must stay bit-exact; oversampling would add filters to everything
+  guardIn.connect(shaper)
+  shaper.connect(c.destination)
   dry.connect(master)
   preamp.connect(filters[0])
   filters.slice(1).forEach((f, i) => filters[i].connect(f))
@@ -231,7 +240,8 @@ function route() {
     node.connect(spatialChain.input)
     node = spatialChain.output
   }
-  node.connect(ctx.destination)
+  // ZS Guard last: identical below -1 dBFS, peaks above full scale rounded instead of cut flat by the sound card.
+  node.connect(guardIn)
 }
 
 export function setKaraoke(on: boolean) {

@@ -101,6 +101,8 @@ export interface Settings {
   /** Auto-download liked songs and today's ZS Mixes. */
   autoDownload?: boolean
   /** ZS AI writes lyrics on its own for songs that have none (else: a button). Default on. */
+  /** ZS AI on this PC (syncing and writing lyrics). Off: nothing runs, nothing loaded; saved results still show. */
+  zsAi?: boolean
   zsAiAuto?: boolean
   /** ZS Spatial: headphone crossfeed (sound in front of you, less fatigue). */
   spatial?: boolean

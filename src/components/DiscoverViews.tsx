@@ -163,7 +163,7 @@ export function ReleasesView() {
       {followed.length > 0 && (
         <section>
           <h2 className="text-xl font-semibold text-zs-text mb-3 px-1">{t('rel.following')}</h2>
-          <div className="flex gap-1 overflow-x-auto pb-2 scrollbar-thin -mx-1">
+          <div className="row-fade flex gap-1 overflow-x-auto pb-2 scrollbar-thin -mx-1 pr-10">
             {followed.map((a) => (
               <button key={a.id} type="button" onClick={() => navigate({ kind: 'artist', id: a.id })} className="card lift group w-32 flex-shrink-0 p-2.5 rounded-2xl text-center">
                 <Cover src={a.thumbnail} size={240} className="w-full aspect-square mb-2" rounded="rounded-full" />

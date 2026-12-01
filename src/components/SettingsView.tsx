@@ -8,6 +8,7 @@ import {
 import { toBackup, mergeBackup } from '../store/backup'
 import { ACTIONS, keysOf, comboOf, assign, pretty, type Action } from '../audio/keys'
 import { Toggle } from './ui'
+import { stopAi } from '../audio/zsai'
 import { useT, langAtom, LANGS, type Key } from '../i18n'
 import type { Quality } from '../types'
 
@@ -359,7 +360,6 @@ export default function SettingsView() {
                 </div>
                 <div className="text-xs text-zs-muted mt-1 leading-relaxed">{t(`q.${id}.spec` as Key)}</div>
                 {zs && <div className="text-xs text-zs-muted leading-relaxed">{t('q.zsPlus')}</div>}
-                {zs && <div className="text-[11px] mt-2 zs-badge">{t('q.zsOnly')}</div>}
               </button>
             )
           })}
@@ -385,9 +385,14 @@ export default function SettingsView() {
         <Line label={t('nt.title')} desc={t('nt.desc')}>
           <Toggle label={t('nt.title')} on={s.trackToast === true} onChange={(v) => patch({ trackToast: v })} />
         </Line>
-        <Line label={t('ly.autoTitle')} desc={t('ly.autoDesc')}>
-          <Toggle label={t('ly.autoTitle')} on={s.zsAiAuto !== false} onChange={(v) => patch({ zsAiAuto: v })} />
+        <Line label={t('ai.title')} desc={t('ai.desc')}>
+          <Toggle label={t('ai.title')} on={s.zsAi !== false} onChange={(v) => { patch({ zsAi: v }); if (!v) stopAi() }} />
         </Line>
+        {s.zsAi !== false && (
+          <Line label={t('ly.autoTitle')} desc={t('ly.autoDesc')}>
+            <Toggle label={t('ly.autoTitle')} on={s.zsAiAuto !== false} onChange={(v) => patch({ zsAiAuto: v })} />
+          </Line>
+        )}
         <Line label={t('ad.title')} desc={t('ad.desc')}>
           <Toggle label={t('ad.title')} on={!!s.autoDownload} onChange={(v) => patch({ autoDownload: v })} />
         </Line>

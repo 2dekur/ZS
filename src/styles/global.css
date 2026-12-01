@@ -40,6 +40,8 @@
     position: relative;
     isolation: isolate;
     background:
+      /* Sidebar material, full window height (under the title bar too) so it never starts or stops on a line. */
+      linear-gradient(to right, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0.02) 200px, transparent 250px),
       radial-gradient(1100px 620px at 8% -12%, rgba(42, 91, 240, 0.16), transparent 62%),
       radial-gradient(900px 560px at 108% 112%, rgba(30, 58, 138, 0.18), transparent 60%),
       var(--zs-bg);
@@ -58,17 +60,18 @@
 }
 
 @layer components {
-  /* Panels sit on a still background: glass look from gradients and rims only, no backdrop filter (no CPU). */
-  .panel {
-    background: var(--glass);
-    box-shadow: var(--rim), 0 18px 50px rgba(0, 0, 0, 0.32);
-    border-radius: 24px;
+  /* One surface: the sidebar tint lives on .app-root (full height) and the side panel has no backdrop of its own, so
+     no region starts or stops on a visible edge. Space and type do the separating. */
+  /* Rows that scroll sideways fade out at the right instead of cutting a card in half. */
+  .row-fade { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); }
+  /* Scroll edges: content dissolves where it meets a header above or the floating player below, no hard cut. */
+  .edge-fade {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 132px), rgba(0, 0, 0, 0.35));
+    mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 132px), rgba(0, 0, 0, 0.35));
   }
-  .glass {
-    background: var(--glass);
-    box-shadow: var(--rim);
-    border-radius: 20px;
-  }
+  /* Grouped content (settings sections, stat blocks): a quiet fill, no outline, no shadow. */
+  .panel { background: rgba(255, 255, 255, 0.032); border-radius: 18px; }
+  .glass { background: rgba(255, 255, 255, 0.04); border-radius: 18px; }
   .view-pad { padding: 30px 38px 28px; }
   .wordmark { letter-spacing: -0.045em; background: linear-gradient(135deg, #c3d3ff 10%, #6f93ff 55%, #2f5cf0); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
@@ -95,35 +98,39 @@
   }
   [data-anim='lite'] .lg { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: rgba(14, 19, 34, 0.96); }
 
-  .track-row {
-    border-radius: 14px;
-    transition: background 0.12s ease, box-shadow 0.12s ease;
-  }
-  .track-row:hover { background: var(--glass-strong); box-shadow: var(--rim); }
-  .track-row.active { background: var(--glass-blue); box-shadow: inset 0 1px 0 rgba(143, 176, 255, 0.2), inset 0 0 0 1px rgba(143, 176, 255, 0.16); }
+  /* Interaction: hover only tints (things never jump toward the pointer), press answers at once with a small give.
+     Blue means "this is the active one", not "the pointer is here". */
+  .track-row { border-radius: 10px; transition: background-color 0.12s ease; }
+  .track-row:hover { background: rgba(255, 255, 255, 0.045); }
+  .track-row.active { background: rgba(143, 176, 255, 0.09); }
+  .track-row.active .hl { color: var(--zs-accent-light); }
 
   .nav-item {
-    @apply flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-[14.5px] font-medium w-full text-left text-zs-muted;
-    transition: color 0.15s ease, background 0.15s ease;
+    @apply flex items-center gap-3 px-3 py-2 rounded-xl text-[14px] font-medium w-full text-left text-zs-muted;
+    transition: color 0.12s ease, background-color 0.12s ease;
   }
-  .nav-item:hover { color: var(--zs-accent-light); }
-  .nav-item.active { @apply text-zs-text font-semibold; background: var(--glass-strong); box-shadow: var(--rim); }
-  .nav-item.active:hover { color: var(--zs-accent-light); }
+  .nav-item:hover { color: var(--zs-text); background: rgba(255, 255, 255, 0.035); }
+  .nav-item.active { color: #fff; background: rgba(255, 255, 255, 0.07); }
+  .nav-item.active svg { color: var(--zs-accent-light); }
 
-  .lib-item { @apply flex items-center gap-3 p-2 rounded-2xl w-full; }
-  .lib-item:hover { background: rgba(255, 255, 255, 0.045); }
-  .lib-item.active { background: var(--glass-strong); box-shadow: var(--rim); }
+  .lib-item { @apply flex items-center gap-3 p-1.5 rounded-xl w-full; transition: background-color 0.12s ease; }
+  .lib-item:hover { background: rgba(255, 255, 255, 0.04); }
+  .lib-item.active { background: rgba(255, 255, 255, 0.07); }
 
   /* The floating player: a liquid glass capsule over the content (refraction added in glass.ts). */
   .player-bar { border-radius: 28px; }
 
-  .card { border-radius: 20px; transition: background 0.15s ease, box-shadow 0.15s ease; }
-  .card:hover { background: var(--glass-strong); box-shadow: var(--rim); }
-  .quick-tile { background: var(--glass); box-shadow: var(--rim); transition: background 0.15s ease; }
-  .quick-tile:hover { background: var(--glass-strong); }
+  .card { border-radius: 16px; transition: background-color 0.15s ease; }
+  .card:hover { background: rgba(255, 255, 255, 0.04); }
+  .quick-tile { background: rgba(255, 255, 255, 0.05); transition: background-color 0.12s ease; }
+  .quick-tile:hover { background: rgba(255, 255, 255, 0.085); }
 
-  .search-box { background: var(--glass-strong); box-shadow: var(--rim); transition: box-shadow 0.15s ease; }
-  .search-box:focus-within { box-shadow: var(--rim), 0 0 0 1px rgba(143, 176, 255, 0.55), 0 0 24px rgba(42, 91, 240, 0.25); }
+  .search-box { background: rgba(255, 255, 255, 0.06); transition: box-shadow 0.15s ease, background-color 0.15s ease; }
+  .search-box:hover { background: rgba(255, 255, 255, 0.075); }
+  .search-box:focus-within { background: rgba(255, 255, 255, 0.075); box-shadow: 0 0 0 1px rgba(143, 176, 255, 0.45); }
+
+  .nav-item:active, .lib-item:active, .card:active, .quick-tile:active, .chip:active { transform: scale(0.98); }
+  .nav-item, .lib-item, .card, .quick-tile, .chip { transition-property: color, background-color, transform; transition-duration: 0.12s, 0.12s, 0.08s; }
 
   /* Menus and popovers float over content: liquid glass too. */
   .ctx-menu {
@@ -136,20 +143,22 @@
 
   /* ZS blue glass drop: glossy top light, deep blue body. */
   .btn-primary {
-    @apply flex items-center justify-center rounded-full text-white transition-transform;
-    background: radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.35), transparent 55%), linear-gradient(180deg, #4675ff, #2147d6);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 6px rgba(9, 24, 90, 0.45), 0 8px 24px rgba(42, 91, 240, 0.4);
+    @apply flex items-center justify-center rounded-full text-white;
+    background: linear-gradient(180deg, #4b78ff, #2a5bf0);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 18px rgba(42, 91, 240, 0.32);
+    transition: filter 0.12s ease, transform 0.08s ease;
   }
-  .btn-primary:hover { transform: scale(1.05); }
-  .btn-primary:active { transform: scale(0.95); }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-primary:active { transform: scale(0.95); filter: brightness(0.95); }
 
-  .chip { @apply px-3.5 py-1 rounded-full text-[13px] font-medium; background: var(--glass-strong); box-shadow: var(--rim); color: var(--zs-text); transition: color 0.15s ease, background 0.15s ease; }
-  .chip:hover { color: var(--zs-accent-light); }
+  .chip { @apply px-3.5 py-1 rounded-full text-[13px] font-medium; background: rgba(255, 255, 255, 0.07); color: var(--zs-text); }
+  .chip:hover { background: rgba(255, 255, 255, 0.11); }
 
-  /* Hover = ZS Blue: titles inside any hovered row, card, tile or menu entry. */
-  .hl { transition: color 0.15s ease; }
-  .group:hover .hl, .hl:hover { color: var(--zs-accent-light); }
-  .chip.on { background: var(--glass-blue); box-shadow: inset 0 1px 0 rgba(143, 176, 255, 0.3), inset 0 0 0 1px rgba(143, 176, 255, 0.35); color: #fff; }
+  /* Titles brighten under the pointer; the accent stays for what is active or playing. */
+  .hl { transition: color 0.12s ease; }
+  .group:hover .hl, .hl:hover { color: #fff; }
+  .chip.on { background: rgba(143, 176, 255, 0.17); color: #dfe8ff; }
+  .chip.on:hover { background: rgba(143, 176, 255, 0.22); }
 
   .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
   .scrollbar-thin::-webkit-scrollbar-track, .scrollbar-thin::-webkit-scrollbar-corner { background: transparent; }
@@ -209,7 +218,7 @@
 .fade-in { animation: fadeIn 0.18s ease-out; }
 
 /* GPU animations: transform + opacity only (compositor), enabled with hardware acceleration. */
-@keyframes viewIn { from { opacity: 0; transform: translateY(10px) scale(0.995); } to { opacity: 1; transform: none; } }
+@keyframes viewIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes popIn { from { opacity: 0; transform: scale(0.96) translateY(-4px); } to { opacity: 1; transform: none; } }
 @keyframes slideIn { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 @keyframes coverIn { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
@@ -218,19 +227,15 @@
 [data-anim='full'] .pop-in { animation: popIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: top; }
 [data-anim='full'] .slide-in { animation: slideIn 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
 [data-anim='full'] .cover-in { animation: coverIn 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
-[data-anim='full'] .lift { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.15s ease, border-color 0.15s ease; }
-[data-anim='full'] .lift:hover { transform: translateY(-3px); }
-[data-anim='full'] .lift:active { transform: translateY(-1px) scale(0.99); }
-[data-anim='full'] .cover-zoom { transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
-[data-anim='full'] .group:hover .cover-zoom { transform: scale(1.045); }
-[data-anim='full'] .track-row:active { transform: scale(0.995); }
+/* `.lift` tiles: no rise on hover, only the instant give on press. */
+.lift { transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease; }
+.lift:active { transform: scale(0.98); }
 [data-anim='lite'] .view-in { animation: fadeIn 0.12s ease-out; }
-[data-anim='lite'] .btn-primary:hover, [data-anim='lite'] .btn-primary:active { transform: none; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   .fade-in, .skeleton, .view-in, .pop-in, .slide-in, .cover-in { animation: none !important; }
-  .lift:hover, .group:hover .cover-zoom { transform: none !important; }
+  .lift:active, .card:active, .chip:active, .nav-item:active, .lib-item:active, .quick-tile:active { transform: none !important; }
 }
 
 button:focus-visible, input:focus-visible { outline: 2px solid var(--zs-accent-light); outline-offset: 2px; }

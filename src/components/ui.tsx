@@ -131,7 +131,7 @@ export function IconBtn({ onClick, title, active, disabled, className = '', chil
       disabled={disabled}
       onClick={onClick}
       className={`flex items-center justify-center rounded-full transition-colors disabled:opacity-30 disabled:pointer-events-none ${
-        active ? 'text-zs-accent-light' : 'text-zs-muted hover:text-zs-accent-light'
+        active ? 'text-zs-accent-light' : 'text-zs-muted hover:text-zs-text'
       } ${className}`}
     >
       {children}
@@ -194,7 +194,7 @@ export function ArtistLink({ track, className = 'text-xs text-zs-muted truncate'
       {names.map((name, i) => (
         <React.Fragment key={i}>
           {i > 0 && ', '}
-          <span role="link" tabIndex={0} onClick={(e) => open(e, i)} onKeyDown={(e) => { if (e.key === 'Enter') void open(e, i) }} className="cursor-pointer hover:text-zs-accent-light hover:underline">
+          <span role="link" tabIndex={0} onClick={(e) => open(e, i)} onKeyDown={(e) => { if (e.key === 'Enter') void open(e, i) }} className="cursor-pointer hover:text-zs-text hover:underline underline-offset-2">
             {name}
           </span>
         </React.Fragment>

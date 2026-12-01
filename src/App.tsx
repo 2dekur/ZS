@@ -1,4 +1,6 @@
+import { Component, type ReactNode } from 'react'
 import { useAtomValue } from 'jotai'
+import { tr } from './i18n'
 import { viewAtom } from './store/player'
 import Titlebar from './components/Titlebar'
 import Sidebar from './components/Sidebar'
@@ -18,6 +20,22 @@ import Player from './components/Player'
 import ContextMenu from './components/ContextMenu'
 import Toast from './components/Toast'
 import UpdateNotice from './components/UpdateNotice'
+
+// A page that throws only takes itself down: the sidebar, the player and the music keep going, "Retry" rebuilds it.
+class PageGuard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(e: Error) { console.error('[page]', e) }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <div className="view-pad flex flex-col items-start gap-3">
+        <p className="text-zs-text">{tr('err.page')}</p>
+        <button type="button" onClick={() => this.setState({ failed: false })} className="chip h-9 px-4 text-sm">{tr('err.retry')}</button>
+      </div>
+    )
+  }
+}
 
 function Main() {
   const view = useAtomValue(viewAtom)
@@ -47,10 +65,11 @@ export default function App() {
     <div className="app-root flex flex-col h-screen text-zs-text overflow-hidden select-none">
       <div className="dyn-wash" aria-hidden />
       <Titlebar />
-      <div className="flex flex-1 min-h-0 overflow-hidden gap-3 px-3 pb-3">
+      {/* One surface: no boxes between sidebar, content and panel, only materials that fade into each other. */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         <Sidebar />
-        <main key={JSON.stringify(view)} className="panel flex-1 overflow-y-auto scrollbar-thin pb-[var(--dock)]">
-          <Main />
+        <main key={JSON.stringify(view)} className="edge-fade flex-1 min-w-0 overflow-y-auto scrollbar-thin pb-[var(--dock)]">
+          <PageGuard key={JSON.stringify(view)}><Main /></PageGuard>
         </main>
         <RightPanel />
       </div>

@@ -154,6 +154,19 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   assert.deepEqual(ids, ['a', 'b'])
 }
 
+{
+  // ZS Guard: bit-exact below -1 dBFS, smooth and never reaching full scale above, monotonic; the curve matches.
+  const { guard, guardCurve, GUARD_IN } = await import('../src/audio/guard.ts')
+  for (const x of [0, 0.1, -0.5, 0.89, -0.891]) assert.equal(guard(x), x, `identity at ${x}`)
+  for (const x of [0.95, 1, 1.15, 2, 10]) assert.ok(guard(x) < 1 && guard(x) > 0.891, `rounded peak at ${x}`)
+  let prev = -Infinity
+  for (let x = -3; x <= 3; x += 0.001) { const y = guard(x); assert.ok(y >= prev - 1e-12, 'monotonic'); prev = y }
+  const c = guardCurve(65537)
+  const at = (x: number) => { const u = x * GUARD_IN, p = ((u + 1) / 2) * (c.length - 1), i = Math.floor(p), f = p - i; return c[i] * (1 - f) + c[Math.min(i + 1, c.length - 1)] * f }
+  for (const x of [0.123456, -0.5, 0.8]) assert.ok(Math.abs(at(x) - x) < 1e-6, `curve exact at ${x}`)
+  assert.ok(Math.abs(at(1.15)) < 1, 'a +1.2 dB peak stays under full scale')
+}
+
 // Insights: stats + smart playlists from the play log.
 const { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } = await import('../src/audio/insights.ts')
 const now = Date.UTC(2026, 10, 26, 20)

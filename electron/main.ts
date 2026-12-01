@@ -102,8 +102,31 @@ function createWindow() {
   })
   mainWindow.on('closed', () => { mainWindow = null })
   mainWindow.on('show', () => updateThumbar())
+  // A renderer crash (out of memory, GPU driver) would leave a blank window: reload it, at most 3 times a minute.
+  const crashes: number[] = []
+  mainWindow.webContents.on('render-process-gone', (_e, d) => {
+    logError('renderer gone', `${d.reason} (${d.exitCode})`)
+    if (d.reason === 'clean-exit' || !mainWindow) return
+    const now = Date.now()
+    crashes.push(now)
+    if (crashes.filter((t) => now - t < 60_000).length > 3) return
+    setTimeout(() => { if (mainWindow && !mainWindow.isDestroyed()) loadRenderer(mainWindow) }, 800)
+  })
+  mainWindow.webContents.on('unresponsive', () => logError('renderer unresponsive', ''))
   loadRenderer(mainWindow)
 }
+
+// Errors go to userData/zsound.log (kept under 256 KB) instead of taking the app down.
+function logError(what: string, detail: unknown) {
+  try {
+    const file = path.join(app.getPath('userData'), 'zsound.log')
+    if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > 256_000) fs.renameSync(file, `${file}.old`)
+    fs.appendFileSync(file, `${new Date().toISOString()} ${what}: ${String((detail as Error)?.stack ?? detail).slice(0, 2000)}\n`)
+  } catch { /* disk full: nothing more to do */ }
+}
+process.on('uncaughtException', (e) => logError('uncaught', e))
+process.on('unhandledRejection', (e) => logError('unhandled rejection', e))
+app.on('child-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') logError(`${d.type} gone`, `${d.reason} (${d.exitCode})`) })
 
 function toggleMini() {
   if (miniWindow) return miniWindow.close()
