@@ -39,6 +39,12 @@ let filters: BiquadFilterNode[] = []
 let hpOut: GainNode
 let hpFilters: BiquadFilterNode[] = []
 let hpKey = ''
+// Output stage: master -> [karaoke] -> [ZS Spatial] -> speakers. A mode that is off is not in the path (no CPU).
+let master: GainNode
+let karaokeOn = false
+let routeKey = ''
+let karaokeChain: { input: AudioNode; output: AudioNode } | null = null
+let spatialChain: { input: AudioNode; output: AudioNode } | null = null
 const HP_TYPE = { LSC: 'lowshelf', PK: 'peaking', HSC: 'highshelf' } as const
 let wetConnected = false
 let bypassToken = 0
@@ -91,11 +97,12 @@ function graph(): AudioContext {
   compLow.connect(compHigh)
   compHigh.connect(hpOut)
   hpOut.connect(dry)
-  dry.connect(c.destination)
+  master = c.createGain()
+  dry.connect(master)
   preamp.connect(filters[0])
   filters.slice(1).forEach((f, i) => filters[i].connect(f))
   filters[filters.length - 1].connect(wet)
-  wet.connect(c.destination)
+  wet.connect(master)
   ctx = c
   apply()
   return c
@@ -106,6 +113,7 @@ function apply() {
   const eqOn = settings.eqEnabled
   const gains = eqOn ? settings.eq : EQ_BANDS.map(() => 0)
   applyHeadphone()
+  route()
   if (eqOn && !wetConnected) {
     hpOut.connect(preamp)
     wetConnected = true
@@ -151,6 +159,84 @@ function applyHeadphone() {
   node.connect(hpOut)
   // AutoEQ's preamp keeps the boosts from clipping.
   hpOut.gain.value = hp ? Math.pow(10, Math.min(0, hp.preamp) / 20) : 1
+}
+
+/** Karaoke: L-R cancels what is mixed in the centre (usually the voice); the bass under 180 Hz is kept. */
+function vocalCut(c: AudioContext) {
+  const split = c.createChannelSplitter(2)
+  const merge = c.createChannelMerger(2)
+  const side = c.createGain()
+  const invert = c.createGain()
+  invert.gain.value = -1
+  split.connect(side, 0)
+  split.connect(invert, 1)
+  invert.connect(side)
+  const high = c.createBiquadFilter()
+  high.type = 'highpass'
+  high.frequency.value = 180
+  side.connect(high)
+  const mid = c.createGain()
+  mid.gain.value = 0.5
+  split.connect(mid, 0)
+  split.connect(mid, 1)
+  const low = c.createBiquadFilter()
+  low.type = 'lowpass'
+  low.frequency.value = 180
+  mid.connect(low)
+  const out = c.createGain()
+  high.connect(out)
+  low.connect(out)
+  out.connect(merge, 0, 0)
+  out.connect(merge, 0, 1)
+  return { input: split, output: merge }
+}
+
+/** ZS Spatial: a little of each side, low-passed and delayed ~0.25 ms, reaches the other ear (like speakers in front). */
+function crossfeed(c: AudioContext) {
+  const split = c.createChannelSplitter(2)
+  const merge = c.createChannelMerger(2)
+  for (const ch of [0, 1]) {
+    const direct = c.createGain()
+    direct.gain.value = 0.85
+    split.connect(direct, ch)
+    direct.connect(merge, 0, ch)
+    const lp = c.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = 700
+    const delay = c.createDelay(0.01)
+    delay.delayTime.value = 0.00025
+    const cross = c.createGain()
+    cross.gain.value = 0.35
+    split.connect(lp, ch)
+    lp.connect(delay).connect(cross).connect(merge, 0, 1 - ch)
+  }
+  return { input: split, output: merge }
+}
+
+function route() {
+  const key = `${karaokeOn}:${settings?.spatial === true}`
+  if (!ctx || key === routeKey) return
+  routeKey = key
+  master.disconnect()
+  karaokeChain?.output.disconnect()
+  spatialChain?.output.disconnect()
+  let node: AudioNode = master
+  if (karaokeOn) {
+    karaokeChain ??= vocalCut(ctx)
+    node.connect(karaokeChain.input)
+    node = karaokeChain.output
+  }
+  if (settings?.spatial) {
+    spatialChain ??= crossfeed(ctx)
+    node.connect(spatialChain.input)
+    node = spatialChain.output
+  }
+  node.connect(ctx.destination)
+}
+
+export function setKaraoke(on: boolean) {
+  karaokeOn = on
+  route()
 }
 
 export function applySettings(s: Settings) {

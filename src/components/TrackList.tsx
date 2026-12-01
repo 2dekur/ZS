@@ -17,9 +17,11 @@ interface Props {
   showAlbum?: boolean
   /** Drag a row onto another row of the same list to move it (your playlists). */
   onReorder?: (from: number, to: number) => void
+  /** Row -> position in the playlist, when the list shown is sorted or filtered ("remove from playlist" stays right). */
+  indexOf?: (row: number) => number
 }
 
-export default function TrackList({ tracks, contextName = '', onPlay, playlistId, showAlbum = true, onReorder }: Props) {
+export default function TrackList({ tracks, contextName = '', onPlay, playlistId, showAlbum = true, onReorder, indexOf }: Props) {
   const group = playlistId ? `pl:${playlistId}` : 'list'
   const { over, props: dropProps } = useReorder(group, onReorder)
   const playContext = useSetAtom(playContextAtom)
@@ -46,7 +48,7 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
             className={`track-row group grid ${cols} items-center gap-4 px-3.5 py-2 cursor-pointer ${active ? 'active' : ''} ${over === i ? 'drop-line' : ''}`}
             onClick={() => (onPlay ? onPlay(i) : playContext({ tracks, index: i, name: contextName }))}
             onMouseEnter={() => window.zsound.prefetch(tr.id)}
-            onContextMenu={(e) => openMenu(e, tr, { playlistId, index: i })}
+            onContextMenu={(e) => openMenu(e, tr, { playlistId, index: indexOf ? indexOf(i) : i })}
           >
             <div className="text-xs text-zs-muted text-center tabular-nums">
               {active && isPlaying
@@ -85,7 +87,7 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
               type="button"
               title={t('menu.more')}
               aria-label={t('menu.more')}
-              onClick={(e) => openMenu(e, tr, { playlistId, index: i })}
+              onClick={(e) => openMenu(e, tr, { playlistId, index: indexOf ? indexOf(i) : i })}
               className="justify-self-center text-zs-muted hover:text-zs-accent-light opacity-0 group-hover:opacity-100"
             >
               <Ellipsis className="w-4 h-4" />

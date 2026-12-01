@@ -90,18 +90,31 @@ export function DownloadAll({ tracks }: { tracks: Track[] }) {
 }
 
 /** Artist name that opens the artist page when we know their id. */
+/** Artist names, each opening its own page ("BOJAN, AVIE": AVIE opens AVIE). A name without a known id (tracks saved
+ *  before 0.0.8) is found with an artist search on click. */
 export function ArtistLink({ track, className = 'text-xs text-zs-muted truncate' }: { track: Track; className?: string }) {
   const navigate = useSetAtom(navigateAtom)
-  if (!track.artistId) return <div className={className}>{track.artist}</div>
-  const open = (e: React.SyntheticEvent) => {
+  const names = track.artist.split(', ')
+  const ids = track.artistIds?.length === names.length ? track.artistIds : names.map((_, i) => (i === 0 ? track.artistId ?? '' : ''))
+  const open = async (e: React.SyntheticEvent, i: number) => {
     e.stopPropagation()
-    navigate({ kind: 'artist', id: track.artistId! })
+    let id = ids[i]
+    if (!id) {
+      const hits = await window.zsound.searchKind(names[i], 'artists').catch(() => [])
+      id = (hits.find((h) => h.title.toLowerCase() === names[i].toLowerCase()) ?? hits[0])?.id ?? ''
+    }
+    if (id) navigate({ kind: 'artist', id })
   }
   return (
     <div className={className}>
-      <span role="link" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter') open(e) }} className="cursor-pointer hover:text-zs-accent-light hover:underline">
-        {track.artist}
-      </span>
+      {names.map((name, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && ', '}
+          <span role="link" tabIndex={0} onClick={(e) => open(e, i)} onKeyDown={(e) => { if (e.key === 'Enter') void open(e, i) }} className="cursor-pointer hover:text-zs-accent-light hover:underline">
+            {name}
+          </span>
+        </React.Fragment>
+      ))}
     </div>
   )
 }

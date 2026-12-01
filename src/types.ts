@@ -3,6 +3,8 @@ export interface Track {
   title: string
   artist: string
   artistId?: string
+  /** One id per name in `artist` ("A, B"), so each artist opens their own page. */
+  artistIds?: string[]
   album: string
   albumId?: string
   duration: number
@@ -42,6 +44,11 @@ export interface Playlist {
   name: string
   tracks: Track[]
   createdAt: number
+  /** Your own cover (JPEG data URL, 512 px). */
+  cover?: string
+  description?: string
+  /** Folder shown in the sidebar. */
+  folder?: string
 }
 
 /** words: timing of each word (ZS AI), for exact karaoke. */
@@ -60,7 +67,7 @@ export interface StreamMeta {
   kbps: number
   sampleRate: number
   loudnessDb: number | null
-  engine: 'zs' | 'fallback'
+  engine: 'zs' | 'fallback' | 'local'
   itag: number
 }
 
@@ -95,6 +102,16 @@ export interface Settings {
   autoDownload?: boolean
   /** ZS AI writes lyrics on its own for songs that have none (else: a button). Default on. */
   zsAiAuto?: boolean
+  /** ZS Spatial: headphone crossfeed (sound in front of you, less fatigue). */
+  spatial?: boolean
+  /** Shows the karaoke button (lyrics and full screen). Off by default. */
+  karaoke?: boolean
+  /** Smart shuffle: shuffle also slips in recommendations (one every 4 songs). */
+  smartShuffle?: boolean
+  /** Windows notification with the cover on each new song, when Zsound is in the background. Off by default. */
+  trackToast?: boolean
+  /** Keyboard shortcuts changed by the user (keys.ts actions -> "Ctrl+ArrowRight"; '' = none). */
+  shortcuts?: Partial<Record<import('./audio/keys').Action, string>>
 }
 
 export interface HeadphoneEq { name: string; source: string; preamp: number; filters: { type: 'LSC' | 'PK' | 'HSC'; fc: number; gain: number; q: number }[] }
@@ -126,6 +143,7 @@ export type View =
   | { kind: 'releases' }
   | { kind: 'history' }
   | { kind: 'mood'; params: string; title: string }
+  | { kind: 'local' }
 
 declare global {
   interface Window {
@@ -137,6 +155,12 @@ declare global {
       saveAiLyrics: (id: string, lines: LyricLine[], meta: { lang: string | null; mode: 'aligned' | 'written' }) => Promise<boolean>
       translateLyrics: (lines: string[], to: string) => Promise<string[] | null>
       searchHeadphones: (q: string) => Promise<{ name: string; path: string; source: string }[]>
+      localList: () => Promise<Track[]>
+      localFolders: () => Promise<string[]>
+      localAdd: () => Promise<Track[] | null>
+      localRemove: (dir: string) => Promise<Track[]>
+      localRescan: () => Promise<Track[]>
+      onLocalChanged: (cb: () => void) => () => void
       headphoneProfile: (path: string) => Promise<HeadphoneEq | null>
       home: () => Promise<Shelf[]>
       searchAll: (q: string) => Promise<SearchAll>
@@ -168,6 +192,7 @@ declare global {
       setGlobalKeys: (on: boolean) => void
       startup: (on?: boolean) => Promise<boolean>
       copyImage: (dataUrl: string) => Promise<boolean>
+      coverData: (url: string) => Promise<string | null>
       download: (tracks: Track[], q: Quality) => void
       removeDownload: (id: string) => void
       downloads: () => Promise<{ track: Track; size: number; savedAt: number }[]>

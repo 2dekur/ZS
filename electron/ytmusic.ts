@@ -6,6 +6,8 @@ export interface Track {
   title: string
   artist: string
   artistId?: string
+  /** One id per name in `artist` ("A, B"), so each artist opens their own page. */
+  artistIds?: string[]
   album: string
   albumId?: string
   duration: number
@@ -130,6 +132,7 @@ function parseListItem(it: any, fb: Fallback = {}): Track | null {
     title: text(cols[0]) || 'Unknown',
     artist: artists.length ? artists.join(', ') : firstMeta ?? fb.artist ?? 'Unknown',
     artistId: browseId(artistRuns[0]) ?? fb.artistId,
+    ...(artists.length > 1 ? { artistIds: artistRuns.map((r) => browseId(r) ?? '') } : {}),
     album: albumRun?.text ?? fb.album ?? '',
     albumId: browseId(albumRun) ?? fb.albumId,
     duration: parseDuration(dur),
@@ -148,6 +151,7 @@ function parsePanelItem(v: any): Track | null {
     title: text(v.title) || 'Unknown',
     artist: artists.length ? artists.join(', ') : by[0]?.text ?? 'Unknown',
     artistId: browseId(artistRuns[0]),
+    ...(artists.length > 1 ? { artistIds: artistRuns.map((r) => browseId(r) ?? '') } : {}),
     album: albumRun?.text ?? '',
     albumId: browseId(albumRun),
     duration: parseDuration(text(v.lengthText)),
@@ -232,6 +236,7 @@ function parseShelf(c: any): Shelf | null {
       tracks.push({
         id: videoId, title: text(r.title), artist: artistRuns.map((x) => x.text).join(', ') || text(r.subtitle),
         artistId: browseId(artistRuns[0]), album: '', duration: 0, thumbnail,
+        ...(artistRuns.length > 1 ? { artistIds: artistRuns.map((x) => browseId(x) ?? '') } : {}),
       })
       continue
     }

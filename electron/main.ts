@@ -10,6 +10,7 @@ import { importLink } from './importer'
 import * as zslyrics from './zslyrics'
 import * as autoeq from './autoeq'
 import * as remote from './remote'
+import * as local from './local'
 import crypto from 'crypto'
 import { setActivity, discordAvailable, type Playing } from './discord'
 import * as offline from './offline'
@@ -171,6 +172,9 @@ async function bufferStream(id: string, whole: boolean) {
 async function handleAudio(req: Request): Promise<Response> {
   const u = new URL(req.url)
   const id = asId(u.pathname.replace(/^\//, ''))
+  // Music on this PC: covers from the file tags (zsa://cover/<id>), audio straight from disk.
+  if (u.hostname === 'cover') return local.cover(id)
+  if (local.has(id)) return local.serve(id, req.headers.get('range'))
   const q = asQuality(u.searchParams.get('q'))
   lastQuality = q
   if (offline.has(id)) return offline.serve(id, req.headers.get('range'))
@@ -256,6 +260,9 @@ app.whenReady().then(() => {
   initEngine({ userData: app.getPath('userData'), bundledYtdlp: path.join(resources, 'bin', 'ytdlp', 'yt-dlp.exe') })
   offline.initOffline(app.getPath('userData'), (s) => mainWindow?.webContents.send('offline:state', s))
   zslyrics.initLyrics(app.getPath('userData'))
+  local.initLocal(app.getPath('userData'))
+  // New or changed files in the music folders, picked up in the background.
+  if (local.folders().length) setTimeout(() => { local.scan().then(() => mainWindow?.webContents.send('local:changed')).catch(() => {}) }, 15_000)
   createTray()
   setGlobalKeys(savedSettings().globalKeys !== false)
   if (savedSettings().remote) void startRemote()
@@ -421,6 +428,16 @@ ipcMain.handle('backup:save', async (e, json) => {
   fs.writeFileSync(filePath, json)
   return true
 })
+// Music on this PC.
+ipcMain.handle('local:list', () => local.list())
+ipcMain.handle('local:folders', () => local.folders())
+ipcMain.handle('local:add', async (e) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { properties: ['openDirectory'] })
+  return canceled || !filePaths[0] ? null : local.addFolder(filePaths[0])
+})
+ipcMain.handle('local:remove', (_e, dir) => (local.folders().includes(dir) ? local.removeFolder(dir) : local.list()))
+ipcMain.handle('local:rescan', () => local.scan())
+
 ipcMain.handle('backup:open', async (e) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, {
     properties: ['openFile'],
@@ -439,15 +456,29 @@ ipcMain.handle('import:link', async (e, url) => {
   return { name: res.name, tracks: res.tracks, missed: res.missed.length }
 })
 ipcMain.handle('cover:color', (_e, url) => coverColor(str(url, 500)).catch(() => null))
+// A cover as a data URL, for share images (a cover drawn straight from Google would block the canvas export).
+ipcMain.handle('cover:data', async (_e, url) => {
+  let u: URL
+  try { u = new URL(str(url, 500)) } catch { return null }
+  if (u.protocol !== 'https:' || !/(^|\.)(googleusercontent\.com|ytimg\.com)$/.test(u.hostname)) return null
+  const res = await net.fetch(u.toString()).catch(() => null)
+  if (!res?.ok) return null
+  const buf = Buffer.from(await res.arrayBuffer())
+  if (buf.length > 3_000_000) return null
+  return `data:${res.headers.get('content-type') ?? 'image/jpeg'};base64,${buf.toString('base64')}`
+})
 
 ipcMain.on('stream:prefetch', (_e, id) => {
+  if (local.has(id)) return
   try { bufferStream(asId(id), false).catch(() => {}) } catch { /* ignore bad ids */ }
 })
 ipcMain.on('stream:preload', (_e, id) => {
+  if (local.has(id)) return
   try { bufferStream(asId(id), true).catch(() => {}) } catch { /* ignore bad ids */ }
 })
 ipcMain.handle('stream:stats', () => zsbuf.stats())
 ipcMain.handle('stream:info', async (_e, id, q) => {
+  if (local.has(asId(id))) return local.meta(id)
   if (offline.has(asId(id))) return offline.meta(id)
   const quality = asQuality(q)
   const r = await resolve(asId(id))

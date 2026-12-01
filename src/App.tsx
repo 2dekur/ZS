@@ -12,6 +12,7 @@ import { StatsView, DownloadsView, SmartView } from './components/InsightsViews'
 import { ZsMixView } from './components/ZsMix'
 import { ReleasesView, HistoryView, MoodView } from './components/DiscoverViews'
 import NowPlaying from './components/NowPlaying'
+import LocalView from './components/LocalView'
 import RightPanel from './components/RightPanel'
 import Player from './components/Player'
 import ContextMenu from './components/ContextMenu'
@@ -36,6 +37,7 @@ function Main() {
     case 'releases': return <ReleasesView />
     case 'history': return <HistoryView />
     case 'mood': return <MoodView key={view.params} params={view.params} title={view.title} />
+    case 'local': return <LocalView />
   }
 }
 

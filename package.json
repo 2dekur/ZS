@@ -1,6 +1,6 @@
 {
   "name": "zsound",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "Zsound — the music player that doesn't flinch",
   "author": "2dekur",
   "repository": "github:2dekur/ZS",
@@ -70,6 +70,7 @@
     "electron-builder": "^25.0.0",
     "jotai": "^3.0.2",
     "lucide-react": "^1.79.0",
+    "music-metadata": "^13.0.2",
     "postcss": "^8.4.47",
     "qrcode": "^1.5.4",
     "react": "^18.3.0",

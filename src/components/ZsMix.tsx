@@ -14,11 +14,11 @@ import type { Track } from '../types'
 
 const COLORS = ['#2a5bf0', '#1c3fb8', '#4a63e0', '#2d3f8f', '#3b4fc9', '#1f5fb0']
 
-/** The Z of the Zsound wordmark. */
+/** The Z of the Zsound app icon (same shape as build/icon.svg). */
 export function ZsLogo({ className = 'w-4 h-4' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 12.6 14" className={className} fill="none" aria-hidden="true">
-      <path d="M1.3 1.3 H9.5 C10.6 1.3 11 2.5 10.2 3.3 L2.4 10.7 C1.6 11.5 2 12.7 3.1 12.7 H11.3" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="252 252 520 520" className={className} aria-hidden="true">
+      <path d="M 318 318 H 706 L 318 706 H 706" fill="none" stroke="currentColor" strokeWidth="116" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

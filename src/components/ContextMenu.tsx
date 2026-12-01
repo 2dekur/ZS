@@ -70,6 +70,7 @@ export default function ContextMenu() {
   const { track, playlistId, index } = menu
   const done = (fn: () => void) => () => { fn(); setMenu(null) }
   const liked = likedIds.has(track.id)
+  const isLocal = track.thumbnail.startsWith('zsa://cover/')
 
   return (
     <div
@@ -96,24 +97,31 @@ export default function ContextMenu() {
       ) : (
         <>
           <div className="px-3 pt-1.5 pb-2 text-xs text-zs-muted truncate">{track.title} · {track.artist}</div>
+          {/* Music on this PC: already offline, and YouTube radios don't know it. */}
           <Item icon={<ListStart className="w-4 h-4" />} label={t('menu.playNext')} onClick={done(() => playNext(track))} />
           <Item icon={<ListEnd className="w-4 h-4" />} label={t('menu.addQueue')} onClick={done(() => addToQueue(track))} />
-          <Item icon={<Radio className="w-4 h-4" />} label={t('menu.radio')} onClick={done(() => {
-            toast(t('toast.radio', { t: track.title }))
-            playMix(track)
-          })} />
+          {!isLocal && (
+            <Item icon={<Radio className="w-4 h-4" />} label={t('menu.radio')} onClick={done(() => {
+              toast(t('toast.radio', { t: track.title }))
+              playMix(track)
+            })} />
+          )}
           <div className="h-px bg-white/10 my-1" />
           <Item icon={<Heart className="w-4 h-4" fill={liked ? 'currentColor' : 'none'} />} label={t(liked ? 'menu.unlike' : 'menu.like')} onClick={done(() => toggleLike(track))} />
           <Item icon={<ListPlus className="w-4 h-4" />} label={t('menu.addPlaylist')} onClick={() => setPickPlaylist(true)} />
-          {downloads[track.id]?.status === 'done'
+          {isLocal ? null : downloads[track.id]?.status === 'done'
             ? <Item icon={<Trash className="w-4 h-4" />} label={t('dl.remove')} onClick={done(() => window.zsound.removeDownload(track.id))} />
             : <Item icon={<CircleArrowDown className="w-4 h-4" />} label={t('dl.download')} onClick={done(() => window.zsound.download([track], quality))} />}
           {playlistId && index != null && (
             <Item icon={<Trash className="w-4 h-4" />} label={t('menu.removePlaylist')} onClick={done(() => removeFromPlaylist({ id: playlistId, index }))} />
           )}
-          {track.artistId && (
-            <Item icon={<UserRound className="w-4 h-4" />} label={t('menu.artist')} onClick={done(() => navigate({ kind: 'artist', id: track.artistId! }))} />
-          )}
+          {track.artistIds && track.artistIds.length > 1
+            ? track.artist.split(', ').map((name, i) => track.artistIds![i] && (
+              <Item key={track.artistIds![i]} icon={<UserRound className="w-4 h-4" />} label={name} onClick={done(() => navigate({ kind: 'artist', id: track.artistIds![i] }))} />
+            ))
+            : track.artistId && (
+              <Item icon={<UserRound className="w-4 h-4" />} label={t('menu.artist')} onClick={done(() => navigate({ kind: 'artist', id: track.artistId! }))} />
+            )}
           {track.albumId && (
             <Item icon={<Disc3 className="w-4 h-4" />} label={t('menu.album')} onClick={done(() => navigate({ kind: 'collection', id: track.albumId! }))} />
           )}

@@ -27,7 +27,13 @@ export function mergeBackup(cur: Library, raw: string): { lib: Library; added: n
     if (!isStr(p?.id) || !isStr(p?.name)) continue
     const mine = playlists.find((x) => x.id === p.id)
     if (!mine) {
-      playlists.push({ id: p.id, name: p.name, tracks: tracks(p.tracks), createdAt: Number(p.createdAt) || Date.now() })
+      playlists.push({
+        id: p.id, name: p.name, tracks: tracks(p.tracks), createdAt: Number(p.createdAt) || Date.now(),
+        // Optional extras, only in the shape the app writes them.
+        ...(isStr(p.cover) && p.cover.startsWith('data:image/') && p.cover.length < 600_000 ? { cover: p.cover } : {}),
+        ...(isStr(p.description) ? { description: p.description.slice(0, 500) } : {}),
+        ...(isStr(p.folder) && p.folder.trim() ? { folder: p.folder.trim().slice(0, 60) } : {}),
+      })
       added++
       continue
     }

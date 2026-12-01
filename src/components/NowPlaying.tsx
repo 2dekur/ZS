@@ -5,7 +5,7 @@ import { Play, Pause, SkipBack, SkipForward, Heart, ChevronDown, LoaderCircle } 
 import { nowPlayingOpenAtom, currentTrackAtom, isPlayingAtom, isBufferingAtom, likedIdsAtom, toggleLikeAtom } from '../store/player'
 import { next, previous } from '../audio/controller'
 import { Seekbar } from './Player'
-import { LyricsView, TranslateMenu } from './Lyrics'
+import { LyricsView, TranslateMenu, KaraokeButton } from './Lyrics'
 import { Cover, IconBtn, ArtistLink, sized } from './ui'
 import { useT } from '../i18n'
 
@@ -40,7 +40,8 @@ export default function NowPlaying() {
         <ChevronDown className="w-6 h-6" />
       </IconBtn>
 
-      <TranslateMenu className="absolute top-5 right-6 z-10" />
+      {/* Positioned by a wrapper: TranslateMenu is `relative` itself, which would beat `absolute` here. */}
+      <div className="absolute top-5 right-6 z-10 flex items-center gap-2"><KaraokeButton /><TranslateMenu /></div>
 
       <div className="relative h-full grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-16 px-[6vw] py-[8vh] items-center">
         <div className="flex flex-col items-center gap-7 min-w-0">

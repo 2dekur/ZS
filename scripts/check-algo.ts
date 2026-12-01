@@ -90,6 +90,29 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   assert.deepEqual(edgesFromSamples(new Float32Array(5 * rate), rate), { head: 0, tail: 5, duration: 5 })
 }
 
+{
+  // Smart shuffle: one recommendation after every 4 songs, list order kept, leftovers dropped.
+  const { interleave } = await import('../src/audio/algo.ts')
+  assert.deepEqual(interleave([1, 2, 3, 4, 5, 6, 7, 8, 9], ['a', 'b', 'c']), [1, 2, 3, 4, 'a', 5, 6, 7, 8, 'b', 9])
+  assert.deepEqual(interleave([1, 2], ['a']), [1, 2])
+}
+
+{
+  // Shortcuts: key press -> action, custom keys win, a taken key moves.
+  const { comboOf, actionFor, assign } = await import('../src/audio/keys.ts')
+  const press = (key: string, o: Partial<{ ctrlKey: boolean; shiftKey: boolean; altKey: boolean; code: string }> = {}) => ({ key, code: o.code ?? '', ctrlKey: !!o.ctrlKey, metaKey: false, altKey: !!o.altKey, shiftKey: !!o.shiftKey })
+  assert.equal(comboOf(press('ArrowRight', { ctrlKey: true })), 'Ctrl+ArrowRight')
+  assert.equal(comboOf(press(' ', { code: 'Space' })), 'Space')
+  assert.equal(comboOf(press('Control', { ctrlKey: true })), null)
+  assert.equal(actionFor('Ctrl+ArrowRight'), 'next')
+  const mine = assign(undefined, 'next', 'N')
+  assert.equal(actionFor('N', mine), 'next')
+  assert.equal(actionFor('Ctrl+ArrowRight', mine), null)
+  const moved = assign(mine, 'mute', 'N')
+  assert.equal(actionFor('N', moved), 'mute', 'the key moves to the new action')
+  assert.equal(moved.next, '', 'the old action loses it')
+}
+
 // Insights: stats + smart playlists from the play log.
 const { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } = await import('../src/audio/insights.ts')
 const now = Date.UTC(2026, 10, 26, 20)
@@ -140,6 +163,15 @@ assert.deepEqual(zsMixSeeds(log, [t('lk', 'Liked', 'Oria'), t('lk2', 'Liked 2', 
   assert.equal((lib.settings as any).evil, undefined, 'unknown keys are ignored')
   assert.equal(added, 2)
   assert.throws(() => mergeBackup(cur, '{"app":"other","data":{}}'))
+  const extras = mergeBackup(cur, toBackup({
+    ...cur,
+    playlists: [
+      { id: 'p9', name: 'Chill', tracks: [], createdAt: 3, cover: 'data:image/jpeg;base64,AAAA', description: 'soir', folder: ' Moods ' } as any,
+      { id: 'p8', name: 'Bad', tracks: [], createdAt: 4, cover: 'javascript:alert(1)', folder: '' } as any,
+    ],
+  })).lib.playlists
+  assert.deepEqual([extras.find((p) => p.id === 'p9')?.cover, extras.find((p) => p.id === 'p9')?.folder, extras.find((p) => p.id === 'p9')?.description], ['data:image/jpeg;base64,AAAA', 'Moods', 'soir'])
+  assert.equal(extras.find((p) => p.id === 'p8')?.cover, undefined, 'only image data URLs are kept as covers')
 }
 {
   // ZS AI: Whisper segments -> clean synced lines (no credits, no loops, sorted).

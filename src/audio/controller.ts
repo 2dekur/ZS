@@ -1,13 +1,14 @@
 import { getDefaultStore } from 'jotai'
 import * as engine from './engine'
-import { buildMix, pickSeeds, primaryArtist, type Profile } from './algo'
+import { buildMix, pickSeeds, primaryArtist, interleave, type Profile } from './algo'
 import { localDay } from './insights'
 import { analyze, edgesOf } from './edges'
+import { actionFor, comboOf } from './keys'
 import {
   currentTrackAtom, isPlayingAtom, isBufferingAtom, streamMetaAtom, playTokenAtom, settingsAtom,
   volumeAtom, mutedAtom, repeatAtom, nextAtom, prevAtom, appendContextAtom, pushRecentAtom, showToastAtom,
   contextAtom, upcomingAtom, likedAtom, recentAtom, skipsAtom, recordSkipAtom, navigateAtom,
-  recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom, autoMixAtom, playlistsAtom,
+  recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom, autoMixAtom, playlistsAtom, karaokeAtom, originalContextAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
 import type { Track } from '../types'
@@ -184,6 +185,10 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
   if (fresh) {
     recovered = null
     store.set(pushRecentAtom, t)
+    // Song notification (Settings, off by default): only when Zsound is in the background.
+    if (settings().trackToast && (document.hidden || !document.hasFocus())) {
+      new Notification(t.title, { body: t.artist, icon: t.thumbnail.startsWith('zsa:') ? undefined : t.thumbnail, silent: true })
+    }
     void topUp()
   }
 }
@@ -290,23 +295,25 @@ function focusSearch() {
   setTimeout(() => document.querySelector<HTMLInputElement>('main input[type=text]')?.focus(), 30)
 }
 
+// Shortcuts: the user's own keys (Settings) over the defaults (keys.ts).
 function onKey(e: KeyboardEvent) {
-  const ctrl = e.ctrlKey || e.metaKey
-  if (ctrl && e.key.toLowerCase() === 'k') {
+  const action = actionFor(comboOf(e), settings().shortcuts)
+  if (!action) return
+  if (action === 'search') {
     e.preventDefault()
     return focusSearch()
   }
   const target = e.target as HTMLElement
-  if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return
-  if (e.code === 'Space') store.set(isPlayingAtom, (p) => !p)
-  else if (ctrl && e.key === 'ArrowRight') next()
-  else if (ctrl && e.key === 'ArrowLeft') previous()
-  else if (ctrl && e.key === 'ArrowUp') store.set(volumeAtom, (v) => Math.min(1, v + 0.05))
-  else if (ctrl && e.key === 'ArrowDown') store.set(volumeAtom, (v) => Math.max(0, v - 0.05))
-  else if (e.key === 'ArrowRight') seek(el().currentTime + 5)
-  else if (e.key === 'ArrowLeft') seek(el().currentTime - 5)
-  else if (e.key.toLowerCase() === 'm') store.set(mutedAtom, (m) => !m)
-  else if (e.key.toLowerCase() === 'f' && !ctrl && store.get(currentTrackAtom)) store.set(nowPlayingOpenAtom, (o) => !o)
+  if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) return
+  if (action === 'play') store.set(isPlayingAtom, (p) => !p)
+  else if (action === 'next') next()
+  else if (action === 'previous') previous()
+  else if (action === 'volUp') store.set(volumeAtom, (v) => Math.min(1, v + 0.05))
+  else if (action === 'volDown') store.set(volumeAtom, (v) => Math.max(0, v - 0.05))
+  else if (action === 'forward') seek(el().currentTime + 5)
+  else if (action === 'back') seek(el().currentTime - 5)
+  else if (action === 'mute') store.set(mutedAtom, (m) => !m)
+  else if (action === 'full' && store.get(currentTrackAtom)) store.set(nowPlayingOpenAtom, (o) => !o)
   else return
   e.preventDefault()
 }
@@ -340,6 +347,20 @@ function sendThumbarIcons() {
     pause: draw((g) => { g.fillRect(9, 7, 5, 18); g.fillRect(18, 7, 5, 18) }),
     next: draw((g) => { tri(g, 7, 21); g.fillRect(22, 7, 3, 18) }),
   })
+}
+
+let shuffled: Track[] | null = null
+async function smartShuffle() {
+  const original = store.get(originalContextAtom)
+  if (!original || original === shuffled || !settings().smartShuffle || store.get(contextAtom).mixSeed) return
+  shuffled = original
+  const seed = original[Math.floor(Math.random() * original.length)]
+  const known = new Set(original.map((t) => t.id))
+  const recs = (await buildMixFor(seed, 20).catch(() => [] as Track[])).filter((t) => !known.has(t.id))
+  const c = store.get(contextAtom)
+  // Still the same shuffled list (not turned off or replaced meanwhile)?
+  if (!recs.length || store.get(originalContextAtom) !== original) return
+  store.set(contextAtom, { ...c, tracks: [...c.tracks.slice(0, c.index + 1), ...interleave(c.tracks.slice(c.index + 1), recs)] })
 }
 
 // Auto downloads: liked songs stay offline as you like them (the main process skips what is already saved).
@@ -387,6 +408,9 @@ export function startController() {
   store.sub(volumeAtom, syncVolume)
   store.sub(mutedAtom, syncVolume)
   store.sub(upcomingAtom, prefetchAhead)
+  store.sub(karaokeAtom, () => { warmEngine(); engine.setKaraoke(store.get(karaokeAtom)) })
+  // Smart shuffle (optional): when a list gets shuffled, recommendations from its own songs are slipped in.
+  store.sub(originalContextAtom, () => void smartShuffle())
 
   engine.events.addEventListener('playing', () => { store.set(isBufferingAtom, false); broadcast() })
   engine.events.addEventListener('waiting', () => store.set(isBufferingAtom, true))

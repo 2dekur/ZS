@@ -3,9 +3,10 @@ import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import { Check, Sparkles, RotateCw, Download, LoaderCircle, Upload, Search } from 'lucide-react'
 import {
   settingsAtom, streamMetaAtom, EQ_BANDS, EQ_PRESETS, appInfoAtom, updateStateAtom,
-  likedAtom, playlistsAtom, followedAtom, playsAtom, showToastAtom,
+  likedAtom, playlistsAtom, followedAtom, playsAtom, showToastAtom, karaokeAtom,
 } from '../store/player'
 import { toBackup, mergeBackup } from '../store/backup'
+import { ACTIONS, keysOf, comboOf, assign, pretty, type Action } from '../audio/keys'
 import { Toggle } from './ui'
 import { useT, langAtom, LANGS, type Key } from '../i18n'
 import type { Quality } from '../types'
@@ -148,6 +149,43 @@ function Remote() {
   )
 }
 
+// Keyboard shortcuts: click one, press the new key (Esc cancels). A key taken by another action moves here.
+function Shortcuts() {
+  const [s, setS] = useAtom(settingsAtom)
+  const [editing, setEditing] = useState<Action | null>(null)
+  const t = useT()
+  const keys = keysOf(s.shortcuts)
+
+  useEffect(() => {
+    if (!editing) return
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') return setEditing(null)
+      const combo = comboOf(e)
+      if (!combo) return
+      setS((prev) => ({ ...prev, shortcuts: assign(prev.shortcuts, editing, combo) }))
+      setEditing(null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [editing, setS])
+
+  return (
+    <div className="space-y-1">
+      {ACTIONS.map((a) => (
+        <div key={a} className="flex items-center justify-between gap-4 py-1 text-sm">
+          <span className="text-zs-muted">{t(`sc.${a}` as Key)}</span>
+          <button type="button" onClick={() => setEditing(editing === a ? null : a)} className={`chip h-8 min-w-[7rem] font-mono text-xs ${editing === a ? 'on' : ''}`}>
+            {editing === a ? t('sc.press') : pretty(keys[a])}
+          </button>
+        </div>
+      ))}
+      {s.shortcuts && <button type="button" onClick={() => setS((prev) => ({ ...prev, shortcuts: undefined }))} className="text-xs text-zs-muted hover:text-zs-accent-light pt-2">{t('sc.reset')}</button>}
+    </div>
+  )
+}
+
 function Updates() {
   const info = useAtomValue(appInfoAtom)
   const state = useAtomValue(updateStateAtom)
@@ -230,6 +268,7 @@ export default function SettingsView() {
   useEffect(() => { window.zsound.startup().then(setStartup) }, [])
   const t = useT()
   const patch = (p: Partial<typeof s>) => setS((prev) => ({ ...prev, ...p }))
+  const setKaraoke = useSetAtom(karaokeAtom)
   const preset = (Object.keys(EQ_PRESETS) as (keyof typeof EQ_PRESETS)[]).find((k) => EQ_PRESETS[k].every((v, i) => v === s.eq[i]))
   const hwPending = info && info.hardwareAcceleration !== info.hardwareAccelerationPref
 
@@ -283,6 +322,18 @@ export default function SettingsView() {
       </Section>
 
       <Section title={t('set.playback')}>
+        <Line label={t('sp.spatialTitle')} desc={t('sp.spatialDesc')}>
+          <Toggle label={t('sp.spatialTitle')} on={s.spatial === true} onChange={(v) => patch({ spatial: v })} />
+        </Line>
+        <Line label={t('kara.optTitle')} desc={t('kara.optDesc')}>
+          <Toggle label={t('kara.optTitle')} on={s.karaoke === true} onChange={(v) => { patch({ karaoke: v }); if (!v) setKaraoke(false) }} />
+        </Line>
+        <Line label={t('sh.title')} desc={t('sh.desc')}>
+          <Toggle label={t('sh.title')} on={s.smartShuffle === true} onChange={(v) => patch({ smartShuffle: v })} />
+        </Line>
+        <Line label={t('nt.title')} desc={t('nt.desc')}>
+          <Toggle label={t('nt.title')} on={s.trackToast === true} onChange={(v) => patch({ trackToast: v })} />
+        </Line>
         <Line label={t('ly.autoTitle')} desc={t('ly.autoDesc')}>
           <Toggle label={t('ly.autoTitle')} on={s.zsAiAuto !== false} onChange={(v) => patch({ zsAiAuto: v })} />
         </Line>
@@ -433,22 +484,7 @@ export default function SettingsView() {
       </Section>
 
       <Section title={t('set.shortcuts')}>
-        <div className="grid grid-cols-2 gap-y-2 text-sm">
-          {([
-            ['set.sc.play', 'Space'],
-            ['set.sc.skip', 'Ctrl + → / ←'],
-            ['set.sc.seek', '→ / ←'],
-            ['set.sc.volume', 'Ctrl + ↑ / ↓'],
-            ['set.sc.mute', 'M'],
-            ['set.sc.search', 'Ctrl + K'],
-            ['set.sc.full', 'F'],
-          ] as [Key, string][]).map(([k, keys]) => (
-            <div key={k} className="contents">
-              <span className="text-zs-muted">{t(k)}</span>
-              <kbd className="text-zs-text font-mono text-xs justify-self-end">{keys}</kbd>
-            </div>
-          ))}
-        </div>
+        <Shortcuts />
       </Section>
 
       <p className="text-xs text-zs-muted px-1">{t('set.footer', { v: info?.version ?? '' })}</p>

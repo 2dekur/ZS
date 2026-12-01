@@ -6,7 +6,7 @@ import {
 } from '../store/player'
 import { Cover, IconBtn, ArtistLink, useOpenMenu, dragProps, useReorder } from './ui'
 import { useT } from '../i18n'
-import { LyricsView, TranslateMenu } from './Lyrics'
+import { LyricsView, TranslateMenu, KaraokeButton } from './Lyrics'
 import type { Track } from '../types'
 
 function QueueRow({ track, onPlay, onRemove, drag }: { track: Track; onPlay: () => void; onRemove: () => void; drag?: React.HTMLAttributes<HTMLDivElement> & { over?: boolean } }) {
@@ -124,9 +124,9 @@ export default function RightPanel() {
   if (panel === 'none') return null
   return (
     <aside className="panel w-80 flex-shrink-0 flex flex-col overflow-hidden slide-in">
-      <div className="flex items-center justify-between px-4 h-12 flex-shrink-0">
-        <h2 className="text-sm font-semibold text-zs-text">{t(panel === 'queue' ? 'player.queue' : 'player.lyrics')}</h2>
-        {panel === 'lyrics' && <TranslateMenu className="ml-auto mr-2" />}
+      <div className="flex items-center justify-between gap-2 px-4 h-12 flex-shrink-0">
+        <h2 className="text-sm font-semibold text-zs-text truncate min-w-0">{t(panel === 'queue' ? 'player.queue' : 'player.lyrics')}</h2>
+        {panel === 'lyrics' && <div className="ml-auto flex items-center gap-1.5 shrink-0"><KaraokeButton /><TranslateMenu /></div>}
         <IconBtn title={t('panel.close')} onClick={() => setPanel('none')} className="w-7 h-7">
           <X className="w-4 h-4" />
         </IconBtn>

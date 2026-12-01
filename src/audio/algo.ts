@@ -77,6 +77,17 @@ export function buildMix(seed: Track, radios: Track[][], profile: Profile, mode:
 }
 
 // Seeds for the extra radios: style sticks to the current artist, the other modes mix in likes and recents.
+/** Smart shuffle: one recommendation after every `every` songs of the list (the list order is kept). */
+export function interleave<T>(base: T[], extra: T[], every = 4): T[] {
+  const out: T[] = []
+  let k = 0
+  base.forEach((t, i) => {
+    out.push(t)
+    if ((i + 1) % every === 0 && k < extra.length) out.push(extra[k++])
+  })
+  return out
+}
+
 export function pickSeeds(current: Track, liked: Track[], recent: Track[], mode: AlgoMode): Track[] {
   const pool = [...liked.slice(0, 20), ...recent.slice(1, 15)].filter((t) => t.id !== current.id)
   const sameArtist = pool.filter((t) => primaryArtist(t) === primaryArtist(current))

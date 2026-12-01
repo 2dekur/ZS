@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { Play, Shuffle, Heart, Trash, LibraryBig } from 'lucide-react'
+import { Play, Shuffle, Heart, Trash, LibraryBig, ImagePlus, Folder, Search } from 'lucide-react'
 import {
   playContextAtom, shuffleAtom, likedAtom, playlistsAtom, renamePlaylistAtom, deletePlaylistAtom,
-  createPlaylistAtom, backAtom, showToastAtom, movePlaylistTrackAtom,
+  createPlaylistAtom, backAtom, showToastAtom, movePlaylistTrackAtom, updatePlaylistAtom,
 } from '../store/player'
 import TrackList from './TrackList'
 import { Cover, IconBtn, Skeleton, formatTime, DownloadAll, isYtEditorial, cleanSubtitle } from './ui'
@@ -152,7 +152,11 @@ export function LikedView() {
 }
 
 export function PlaylistView({ id }: { id: string }) {
-  const playlist = useAtomValue(playlistsAtom).find((p) => p.id === id)
+  const playlists = useAtomValue(playlistsAtom)
+  const playlist = playlists.find((p) => p.id === id)
+  const update = useSetAtom(updatePlaylistAtom)
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<Sort>('custom')
   const rename = useSetAtom(renamePlaylistAtom)
   const remove = useSetAtom(deletePlaylistAtom)
   const move = useSetAtom(movePlaylistTrackAtom)
@@ -177,9 +181,45 @@ export function PlaylistView({ id }: { id: string }) {
     <span title={t('col.rename')} className="cursor-text" onClick={() => setEditing(true)}>{playlist.name}</span>
   )
 
+  // Your own cover: any image, cropped square and saved as a 512 px JPEG.
+  const pickCover = async (file: File | undefined) => {
+    if (!file) return
+    const bmp = await createImageBitmap(file).catch(() => null)
+    if (!bmp) return
+    const side = Math.min(bmp.width, bmp.height)
+    const c = document.createElement('canvas')
+    c.width = c.height = 512
+    c.getContext('2d')!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 512, 512)
+    update({ id, patch: { cover: c.toDataURL('image/jpeg', 0.86) } })
+  }
+
+  // Search and sort inside the playlist; drag & drop reordering only in your own order.
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const rows = playlist.tracks
+    .map((tr, i) => ({ tr, i }))
+    .filter(({ tr }) => words.every((w) => `${tr.title} ${tr.artist} ${tr.album}`.toLowerCase().includes(w)))
+  if (sort !== 'custom') rows.sort((a, b) => (sort === 'duration' ? a.tr.duration - b.tr.duration : a.tr[sort].localeCompare(b.tr[sort])))
+  const custom = sort === 'custom' && !words.length
+  const folders = [...new Set(playlists.map((p) => p.folder).filter((f): f is string => !!f))]
+
   return (
     <div className="view-pad view-in">
-      <Header cover={<Cover src={playlist.tracks[0]?.thumbnail} size={544} className="w-48 h-48 shadow-2xl" rounded="rounded-2xl" />} kind={t('col.playlist')} title={title} name={playlist.name} subtitle="" tracks={playlist.tracks}>
+      <Header
+        cover={
+          <label className="group relative w-48 h-48 flex-shrink-0 cursor-pointer rounded-2xl overflow-hidden shadow-2xl" title={t('pl.cover')}>
+            <Cover src={playlist.cover ?? playlist.tracks[0]?.thumbnail} size={544} className="w-48 h-48" rounded="rounded-none" />
+            <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity text-sm font-semibold text-white">
+              <ImagePlus className="w-7 h-7" />{t('pl.cover')}
+            </span>
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => { void pickCover(e.target.files?.[0]); e.target.value = '' }} />
+          </label>
+        }
+        kind={t('col.playlist')}
+        title={title}
+        name={playlist.name}
+        subtitle=""
+        tracks={playlist.tracks}
+      >
         <IconBtn
           title={t('col.delete')}
           onClick={() => { if (window.confirm(t('col.confirmDelete', { t: playlist.name }))) { remove(id); back() } }}
@@ -188,10 +228,55 @@ export function PlaylistView({ id }: { id: string }) {
           <Trash className="w-5 h-5" />
         </IconBtn>
         <DownloadAll tracks={playlist.tracks} />
+        {playlist.cover && <button type="button" onClick={() => update({ id, patch: { cover: '' } })} className="chip h-8">{t('pl.coverRemove')}</button>}
       </Header>
+
+      <textarea
+        defaultValue={playlist.description ?? ''}
+        key={`d-${id}`}
+        placeholder={t('pl.description')}
+        rows={1}
+        maxLength={500}
+        onBlur={(e) => update({ id, patch: { description: e.target.value } })}
+        className="w-full max-w-2xl -mt-2 mb-4 bg-transparent resize-none outline-none text-sm text-zs-muted placeholder:text-zs-muted/60 focus:text-zs-text"
+      />
+
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <label className="chip h-8 inline-flex items-center gap-2">
+          <Folder className="w-3.5 h-3.5" />
+          <input
+            key={`f-${id}`}
+            list="zs-folders"
+            defaultValue={playlist.folder ?? ''}
+            placeholder={t('pl.folder')}
+            maxLength={60}
+            onBlur={(e) => update({ id, patch: { folder: e.target.value } })}
+            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+            className="bg-transparent outline-none w-36 placeholder:text-zs-muted"
+          />
+          <datalist id="zs-folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
+        </label>
+        <div className="search-box flex items-center gap-2 px-3 h-8 rounded-full ml-auto">
+          <Search className="w-3.5 h-3.5 text-zs-muted" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('pl.search')} spellCheck={false} className="bg-transparent outline-none text-sm text-zs-text placeholder:text-zs-muted w-44" />
+        </div>
+        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label={t('pl.sort')} className="chip h-8 outline-none cursor-pointer">
+          {SORTS.map((k) => <option key={k} value={k} className="bg-[#0b1020]">{t(`pl.sort.${k}`)}</option>)}
+        </select>
+      </div>
+
       {playlist.tracks.length
-        ? <TrackList tracks={playlist.tracks} contextName={playlist.name} playlistId={id} onReorder={(from, to) => move({ id, from, to })} />
+        ? <TrackList
+            tracks={rows.map((r) => r.tr)}
+            contextName={playlist.name}
+            playlistId={id}
+            indexOf={(row) => rows[row].i}
+            onReorder={custom ? (from, to) => move({ id, from, to }) : undefined}
+          />
         : <p className="text-sm text-zs-muted">{t('col.emptyPlaylist')}</p>}
     </div>
   )
 }
+
+type Sort = 'custom' | 'title' | 'artist' | 'album' | 'duration'
+const SORTS: Sort[] = ['custom', 'title', 'artist', 'album', 'duration']

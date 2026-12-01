@@ -89,6 +89,8 @@ export const moveUpcomingAtom = atom(null, (get, set, { from, to }: { from: numb
 })
 
 export const nowPlayingOpenAtom = atom(false)
+/** Karaoke mode (voice turned down): for this listening session only. */
+export const karaokeAtom = atom(false)
 
 // --- downloads & sleep timer (session) ---
 export const downloadsAtom = atom<Record<string, DownloadState>>({})
@@ -314,6 +316,16 @@ export const addToPlaylistAtom = atom(null, (get, set, { id, track }: { id: stri
 
 export const removeFromPlaylistAtom = atom(null, (get, set, { id, index }: { id: string; index: number }) => {
   set(playlistsAtom, get(playlistsAtom).map((p) => (p.id === id ? { ...p, tracks: p.tracks.filter((_, i) => i !== index) } : p)))
+})
+
+/** Cover, description and folder of a playlist (empty string removes it). */
+export const updatePlaylistAtom = atom(null, (get, set, { id, patch }: { id: string; patch: Partial<Pick<Playlist, 'cover' | 'description' | 'folder'>> }) => {
+  set(playlistsAtom, get(playlistsAtom).map((p) => {
+    if (p.id !== id) return p
+    const next = { ...p, ...patch }
+    for (const k of ['cover', 'description', 'folder'] as const) if (!next[k]?.trim()) delete next[k]
+    return next
+  }))
 })
 
 export const renamePlaylistAtom = atom(null, (get, set, { id, name }: { id: string; name: string }) => {

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { House, Search, Library, Settings, Plus, Heart, ChartNoAxesColumn, Bell } from 'lucide-react'
+import { House, Search, Library, Settings, Plus, Heart, ChartNoAxesColumn, Bell, Folder, ChevronDown } from 'lucide-react'
 import {
   viewAtom, navigateAtom, playlistsAtom, likedAtom, likedIdsAtom, createPlaylistAtom, addToPlaylistAtom, toggleLikeAtom, showToastAtom,
 } from '../store/player'
 import { Cover, trackDrop } from './ui'
 import { useT } from '../i18n'
-import type { View } from '../types'
+import type { View, Playlist } from '../types'
 
 const NAV = [
   { kind: 'home', key: 'nav.home', Icon: House },
@@ -30,6 +30,22 @@ export default function Sidebar() {
   const t = useT()
   const is = (v: View) => JSON.stringify(v) === JSON.stringify(view)
   const hover = (key: string) => (on: boolean) => setOver((o) => (on ? key : o === key ? null : o))
+  const [closed, setClosed] = useState<Record<string, boolean>>({})
+  const item = (p: Playlist) => (
+    <button
+      key={p.id}
+      type="button"
+      onClick={() => navigate({ kind: 'playlist', id: p.id })}
+      {...trackDrop((tr) => addToPlaylist({ id: p.id, track: tr }), hover(p.id))}
+      className={`lib-item group ${is({ kind: 'playlist', id: p.id }) ? 'active' : ''} ${over === p.id ? 'drop-on' : ''}`}
+    >
+      <Cover src={p.cover ?? p.tracks[0]?.thumbnail} size={96} className="w-9 h-9" rounded="rounded-lg" />
+      <div className="min-w-0 text-left">
+        <div className="text-sm text-zs-text truncate hl">{p.name}</div>
+        <div className="text-xs text-zs-muted">{t('lib.songs', { n: p.tracks.length })}</div>
+      </div>
+    </button>
+  )
 
   const newPlaylist = () => {
     const id = createPlaylist({ name: t('lib.myPlaylist', { n: playlists.length + 1 }) })
@@ -67,20 +83,19 @@ export default function Sidebar() {
             <div className="text-xs text-zs-muted">{t('lib.songs', { n: liked.length })}</div>
           </div>
         </button>
-        {playlists.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => navigate({ kind: 'playlist', id: p.id })}
-            {...trackDrop((tr) => addToPlaylist({ id: p.id, track: tr }), hover(p.id))}
-            className={`lib-item group ${is({ kind: 'playlist', id: p.id }) ? 'active' : ''} ${over === p.id ? 'drop-on' : ''}`}
-          >
-            <Cover src={p.tracks[0]?.thumbnail} size={96} className="w-9 h-9" rounded="rounded-lg" />
-            <div className="min-w-0 text-left">
-              <div className="text-sm text-zs-text truncate hl">{p.name}</div>
-              <div className="text-xs text-zs-muted">{t('lib.songs', { n: p.tracks.length })}</div>
-            </div>
-          </button>
+        {playlists.filter((p) => !p.folder).map(item)}
+        {/* Playlist folders: collapsible groups. */}
+        {[...new Set(playlists.map((p) => p.folder).filter((f): f is string => !!f))].sort().map((folder) => (
+          <div key={folder}>
+            <button type="button" onClick={() => setClosed((c) => ({ ...c, [folder]: !c[folder] }))} className="lib-item group">
+              <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'var(--glass-strong)', boxShadow: 'var(--rim)' }}>
+                <Folder className="w-4 h-4 text-zs-accent-light" />
+              </div>
+              <div className="min-w-0 flex-1 text-left text-sm text-zs-text truncate hl">{folder}</div>
+              <ChevronDown className={`w-4 h-4 text-zs-muted transition-transform ${closed[folder] ? '-rotate-90' : ''}`} />
+            </button>
+            {!closed[folder] && <div className="pl-3 flex flex-col gap-0.5">{playlists.filter((p) => p.folder === folder).map(item)}</div>}
+          </div>
         ))}
       </div>
 

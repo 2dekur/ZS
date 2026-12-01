@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Zsound app icon: a luminous gradient Z ribbon on a deep night squircle with colour glows. Source of
+       build/icon.png (1024 px). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#121a44"/>
+      <stop offset="1" stop-color="#05081a"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="0.2" cy="0.85" r="0.7">
+      <stop offset="0" stop-color="#2a5bf0" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#2a5bf0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="0.9" cy="0.1" r="0.65">
+      <stop offset="0" stop-color="#7a5cff" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#7a5cff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="z" gradientUnits="userSpaceOnUse" x1="300" y1="260" x2="724" y2="764">
+      <stop offset="0" stop-color="#bfe3ff"/>
+      <stop offset="0.35" stop-color="#6aa6ff"/>
+      <stop offset="0.7" stop-color="#3d6dff"/>
+      <stop offset="1" stop-color="#7158ff"/>
+    </linearGradient>
+    <linearGradient id="zShine" gradientUnits="userSpaceOnUse" x1="0" y1="260" x2="0" y2="764">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.75"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#8fb0ff" stop-opacity="0.3"/>
+    </linearGradient>
+    <filter id="halo" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <clipPath id="tile"><rect x="32" y="32" width="960" height="960" rx="232"/></clipPath>
+    <!-- The Z: one ribbon with rounded ends and joins. -->
+    <path id="zShape" d="M 318 318 H 706 L 318 706 H 706" fill="none" stroke-width="116" stroke-linecap="round" stroke-linejoin="round"/>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="32" y="32" width="960" height="960" fill="url(#bg)"/>
+    <rect x="32" y="32" width="960" height="960" fill="url(#glowBlue)"/>
+    <rect x="32" y="32" width="960" height="960" fill="url(#glowViolet)"/>
+    <!-- Halo under the Z: it glows on the dark tile. -->
+    <use href="#zShape" stroke="#3d6dff" opacity="0.7" filter="url(#halo)"/>
+  </g>
+  <use href="#zShape" stroke="url(#z)"/>
+  <use href="#zShape" stroke="url(#zShine)"/>
+  <rect x="34" y="34" width="956" height="956" rx="230" fill="none" stroke="url(#rim)" stroke-width="6"/>
+</svg>

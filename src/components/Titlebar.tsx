@@ -3,11 +3,21 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { ChevronLeft, Minus, Square, X } from 'lucide-react'
 import { canGoBackAtom, backAtom } from '../store/player'
 import { useT } from '../i18n'
+import { ZsLogo } from './ZsMix'
 
 // The Zsound wordmark: Inter display weight, tight tracking, ZS blue gradient. Text stays sharp at any scale.
 function Wordmark() {
   return (
-    <span role="img" aria-label="Zsound" className="wordmark text-[19px] font-bold leading-none">Zsound</span>
+    <span role="img" aria-label="Zsound" className="flex items-center gap-2">
+      {/* The app icon in small: gradient Z glowing on a night tile (same design as build/icon.svg). */}
+      <span
+        className="w-[22px] h-[22px] rounded-[7px] flex items-center justify-center"
+        style={{ background: 'radial-gradient(circle at 20% 85%, #2a5bf0cc, transparent 70%), radial-gradient(circle at 90% 10%, #7a5cff99, transparent 65%), linear-gradient(135deg, #121a44, #05081a)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.14), 0 0 12px rgba(61,109,255,0.35)' }}
+      >
+        <ZsLogo className="w-[13px] h-[13px] text-[#9cc4ff] drop-shadow-[0_0_4px_rgba(61,109,255,0.9)]" />
+      </span>
+      <span className="wordmark text-[19px] font-bold leading-none">Zsound</span>
+    </span>
   )
 }
 

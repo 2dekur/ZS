@@ -1,13 +1,14 @@
 // ZS Lyrics view: synced lines (or plain text), the chosen translation under each line, and ZS AI for songs with none.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useAtom, useAtomValue } from 'jotai'
-import { Languages, ChevronDown, Check, Sparkles, LoaderCircle } from 'lucide-react'
-import { currentTrackAtom, settingsAtom, isPlayingAtom } from '../store/player'
+import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { Languages, ChevronDown, Check, Sparkles, LoaderCircle, Mic } from 'lucide-react'
+import { currentTrackAtom, settingsAtom, isPlayingAtom, karaokeAtom, showToastAtom } from '../store/player'
 import { events, current as currentEl } from '../audio/engine'
 import { seek } from '../audio/controller'
 import { transcribe, collapseRepeats, type AiStage } from '../audio/zsai'
 import { useT } from '../i18n'
-import type { LyricLine, LyricsResult } from '../types'
+import type { LyricLine, LyricsResult, Track } from '../types'
+import { sized } from './ui'
 
 // Translation targets, each in its own language. Lingala and Bambara included for Congolese/Malian rap.
 export const LYRIC_LANGS: [string, string][] = [
@@ -16,6 +17,20 @@ export const LYRIC_LANGS: [string, string][] = [
   ['uk', 'Українська'], ['ja', '日本語'], ['ko', '한국어'], ['zh-CN', '中文'], ['hi', 'हिन्दी'], ['id', 'Bahasa Indonesia'],
   ['vi', 'Tiếng Việt'], ['sw', 'Kiswahili'], ['ln', 'Lingála'], ['bm', 'Bamanankan'], ['wo', 'Wolof'], ['sv', 'Svenska'],
 ]
+
+/** Karaoke: turns the voice down (what is mixed in the centre) to sing over the song. */
+export function KaraokeButton() {
+  const [on, setOn] = useAtom(karaokeAtom)
+  const enabled = useAtomValue(settingsAtom).karaoke === true
+  const t = useT()
+  if (!enabled) return null
+  // Icon only: the lyrics header also holds the title, Translation and close.
+  return (
+    <button type="button" aria-pressed={on} aria-label={t('kara.title')} title={`${t('kara.title')} : ${t('kara.desc')}`} onClick={() => setOn(!on)} className={`chip w-8 h-8 !p-0 shrink-0 inline-flex items-center justify-center ${on ? 'on' : ''}`}>
+      <Mic className="w-3.5 h-3.5" />
+    </button>
+  )
+}
 
 /** "Traduction ▾": opens a scrollable list of languages (off at the top). */
 export function TranslateMenu({ className = '' }: { className?: string }) {
@@ -98,7 +113,7 @@ function KaraokeLine({ text, start, next, words }: { text: string; start: number
   )
 }
 
-function SyncedLines({ lines, tr, big }: { lines: LyricLine[]; tr: string[] | null; big?: boolean }) {
+function SyncedLines({ lines, tr, big, onShare }: { lines: LyricLine[]; tr: string[] | null; big?: boolean; onShare: (text: string, translation?: string) => void }) {
   const [active, setActive] = useState(-1)
   const box = useRef<HTMLDivElement>(null)
 
@@ -133,6 +148,7 @@ function SyncedLines({ lines, tr, big }: { lines: LyricLine[]; tr: string[] | nu
           type="button"
           data-line={i}
           onClick={() => seek(l.time)}
+          onContextMenu={(e) => { e.preventDefault(); onShare(l.text, tr?.[i]) }}
           className={`text-left font-semibold ${big ? 'text-[34px] leading-tight' : 'text-[19px] leading-snug'} ${
             i === active ? 'text-zs-text/55' : i < active ? 'text-zs-text/40 hover:text-zs-text/70' : 'text-zs-text/60 hover:text-zs-text'
           }`}
@@ -243,6 +259,15 @@ export function LyricsView({ big }: { big?: boolean }) {
 
   const lines = tr?.key === trKey ? tr.lines : null
 
+  const toast = useSetAtom(showToastAtom)
+  // Right-click a line: a share image (cover, line, translation, Zsound) is copied, ready to paste anywhere.
+  const share = (text: string, translation?: string) => {
+    if (!track) return
+    void shareLine(track, text, translation)
+      .then((png) => window.zsound.copyImage(png))
+      .then((ok) => { if (ok) toast(t('ly.shared')) })
+  }
+
   if (!track) return <p className="text-sm text-zs-muted">{t('lyrics.idle')}</p>
   if (ai && ai.id === track.id && ai.stage !== 'error') {
     const msg = ai.stage === 'model' ? t('ly.aiModel', { n: ai.pct ?? 0 }) : ai.stage === 'listen' ? t('ly.aiListen') : t('ly.aiWrite')
@@ -285,18 +310,110 @@ export function LyricsView({ big }: { big?: boolean }) {
       )}
     </div>
   )
-  if (r.synced) return <>{badge}<SyncedLines lines={r.synced} tr={lines} big={big} /></>
+  if (r.synced) return <>{badge}<SyncedLines lines={r.synced} tr={lines} big={big} onShare={share} /></>
   return (
     <div className={`select-text fade-in ${big ? 'py-[20vh] space-y-3' : 'space-y-2'}`}>
       {syncing === track.id && (
         <p className="zs-badge inline-flex items-center gap-1.5 text-xs font-semibold"><LoaderCircle className="w-3.5 h-3.5 animate-spin" />{t('ly.aiSyncing')}</p>
       )}
       {r.plain!.split('\n').map((row, i) => (
-        <p key={i} className={`text-zs-text ${big ? 'text-[24px] leading-snug' : 'text-[16px] leading-7'}`}>
+        <p key={i} onContextMenu={(e) => { e.preventDefault(); if (row.trim()) share(row, lines?.[i]) }} className={`text-zs-text ${big ? 'text-[24px] leading-snug' : 'text-[16px] leading-7'}`}>
           {row || ' '}
           {lines?.[i] && <span className={`block text-zs-text/45 ${big ? 'text-[17px]' : 'text-[13.5px]'}`}>{lines[i]}</span>}
         </p>
       ))}
     </div>
   )
+}
+
+/** Share image 1080×1350: blurred cover backdrop, cover + title, the line (and its translation), Zsound at the bottom. */
+async function shareLine(track: Track, text: string, translation?: string): Promise<string> {
+  // A Google cover comes through the main process (data URL) so the canvas can still be exported.
+  const src = track.thumbnail.startsWith('zsa:') ? track.thumbnail : await window.zsound.coverData(sized(track.thumbnail, 800) ?? track.thumbnail)
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  if (src) {
+    img.src = src
+    await img.decode().catch(() => {})
+  }
+  const W = 1080
+  const H = 1350
+  const c = document.createElement('canvas')
+  c.width = W
+  c.height = H
+  const g = c.getContext('2d')!
+  g.fillStyle = '#05070d'
+  g.fillRect(0, 0, W, H)
+  const hasCover = img.complete && img.naturalWidth > 0
+  if (hasCover) {
+    g.filter = 'blur(70px) saturate(1.4)'
+    g.drawImage(img, -250, -250, W + 500, H + 500)
+    g.filter = 'none'
+  }
+  g.fillStyle = 'rgba(5, 7, 13, 0.55)'
+  g.fillRect(0, 0, W, H)
+  const font = (size: number, weight: number) => `${weight} ${size}px "Inter Variable", "Segoe UI", sans-serif`
+  const fit = (s: string, max: number) => {
+    let out = s
+    while (g.measureText(out).width > max && out.length > 1) out = out.slice(0, -2) + '…'
+    return out
+  }
+  // Header: cover + title + artist.
+  if (hasCover) {
+    g.save()
+    g.beginPath()
+    g.roundRect(90, 100, 200, 200, 28)
+    g.clip()
+    g.drawImage(img, 90, 100, 200, 200)
+    g.restore()
+  }
+  const x = hasCover ? 330 : 90
+  g.fillStyle = '#ffffff'
+  g.font = font(48, 700)
+  g.fillText(fit(track.title, W - x - 90), x, 190)
+  g.fillStyle = 'rgba(227, 233, 246, 0.7)'
+  g.font = font(36, 500)
+  g.fillText(fit(track.artist, W - x - 90), x, 245)
+  // The line, wrapped.
+  const wrap = (s: string, max: number) => {
+    const rows: string[] = []
+    let row = ''
+    for (const w of s.split(/\s+/)) {
+      const next = row ? `${row} ${w}` : w
+      if (g.measureText(next).width > max && row) { rows.push(row); row = w } else row = next
+    }
+    if (row) rows.push(row)
+    return rows
+  }
+  g.font = font(80, 800)
+  g.fillStyle = '#ffffff'
+  const rows = wrap(text, W - 180).slice(0, 6)
+  let y = 520
+  for (const r of rows) { g.fillText(r, 90, y); y += 96 }
+  if (translation) {
+    g.font = font(44, 500)
+    g.fillStyle = 'rgba(159, 196, 255, 0.95)'
+    y += 20
+    for (const r of wrap(translation, W - 180).slice(0, 4)) { g.fillText(r, 90, y); y += 58 }
+  }
+  // Footer: the Z of the icon + Zsound.
+  g.save()
+  g.translate(90, H - 150)
+  g.scale(56 / 520, 56 / 520)
+  g.translate(-252, -252)
+  g.strokeStyle = '#9cc4ff'
+  g.lineWidth = 116
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  g.beginPath()
+  g.moveTo(318, 318)
+  g.lineTo(706, 318)
+  g.lineTo(318, 706)
+  g.lineTo(706, 706)
+  g.stroke()
+  g.restore()
+  g.font = font(44, 800)
+  g.fillStyle = '#ffffff'
+  g.fillText('Zsound', 165, H - 106)
+  return c.toDataURL('image/png')
 }
