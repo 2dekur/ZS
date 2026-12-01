@@ -167,6 +167,48 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   assert.ok(Math.abs(at(1.15)) < 1, 'a +1.2 dB peak stays under full scale')
 }
 
+{
+  // Synced lyrics: the line at a heard time (binary search), and the words lit in it.
+  const { lineAt, litCount, WORD_LEAD } = await import('../src/audio/lyricsync.ts')
+  const lines = [{ time: 1 }, { time: 4 }, { time: 7.5 }]
+  assert.equal(lineAt(lines, 0.5), -1, 'before the first line')
+  assert.equal(lineAt(lines, 1), 0)
+  assert.equal(lineAt(lines, 3.99), 0)
+  assert.equal(lineAt(lines, 4), 1)
+  assert.equal(lineAt(lines, 99), 2)
+  assert.equal(lineAt([], 3), -1)
+  const words = [{ t: 2 }, { t: 2.4 }, { t: 3 }]
+  assert.equal(litCount([], 1.9, 2, 4, words), 0)
+  assert.equal(litCount([], 2.4 - WORD_LEAD, 2, 4, words), 2, 'a word lights as it is sung')
+  assert.equal(litCount([], 10, 2, 4, words), 3)
+  const parts = 'un deux trois'.split(/(\s+)/)
+  assert.equal(litCount(parts, 0, 2, 6), 0, 'nothing before the line')
+  assert.equal(litCount(parts, 99, 2, 6), parts.length, 'all lit at the end')
+  const mid = litCount(parts, 2.6, 2, 6)
+  assert.ok(mid > 0 && mid < parts.length, 'part of the line in the middle')
+}
+
+{
+  // EBU R128: a 1 kHz sine at amplitude 0.1 on both channels reads -20 LUFS (at 16 and 48 kHz); silence is gated out.
+  const { measure, gainFor } = await import('../src/audio/r128.ts')
+  const sine = (rate: number, secs: number, amp: number) => Float32Array.from({ length: rate * secs }, (_, i) => amp * Math.sin((2 * Math.PI * 1000 * i) / rate))
+  for (const rate of [16000, 48000]) {
+    const s = sine(rate, 5, 0.1)
+    const m = measure([s, s], rate)!
+    assert.ok(Math.abs(m.lufs + 20) < 0.3, `-20 LUFS at ${rate} Hz, got ${m.lufs.toFixed(2)}`)
+    assert.ok(Math.abs(m.peakDb + 20) < 0.1)
+  }
+  const tone = sine(16000, 5, 0.1)
+  const withSilence = new Float32Array(tone.length * 2)
+  withSilence.set(tone)
+  const g = measure([withSilence, withSilence], 16000)!
+  assert.ok(Math.abs(g.lufs + 20) < 0.3, 'silence does not lower the loudness')
+  assert.equal(measure([new Float32Array(16000 * 3)], 16000), null, 'pure silence: no value')
+  assert.ok(Math.abs(20 * Math.log10(gainFor({ lufs: -8, peakDb: 0 })) + 6) < 1e-9, 'a -8 LUFS rap master goes down 6 dB')
+  assert.ok(Math.abs(20 * Math.log10(gainFor({ lufs: -30, peakDb: -20 })) - 6) < 1e-9, 'quiet song: at most +6 dB')
+  assert.ok(Math.abs(20 * Math.log10(gainFor({ lufs: -18, peakDb: -2 })) - 1) < 1e-9, 'never past 1 dB under the peak')
+}
+
 // Insights: stats + smart playlists from the play log.
 const { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } = await import('../src/audio/insights.ts')
 const now = Date.UTC(2026, 10, 26, 20)

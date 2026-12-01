@@ -1,6 +1,6 @@
 {
   "name": "zsound",
-  "version": "0.0.10",
+  "version": "0.0.11",
   "description": "Zsound — the music player that doesn't flinch",
   "author": "2dekur",
   "repository": "github:2dekur/ZS",
@@ -16,6 +16,7 @@
     "check:engine": "node --no-warnings scripts/check-engine.ts",
     "check:quality": "node --no-warnings scripts/check-quality.ts",
     "check:algo": "node --no-warnings scripts/check-algo.ts",
+    "smoke": "node scripts/smoke.mjs",
     "release": "pnpm build && electron-builder --win --x64 --publish always"
   },
   "build": {

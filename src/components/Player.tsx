@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import {
   Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Volume2, Volume1, VolumeX,
-  ListMusic, MicVocal, LoaderCircle, Sparkles, PictureInPicture2, Moon, Maximize2,
+  ListMusic, MicVocal, LoaderCircle, Sparkles, PictureInPicture2, Moon, Maximize2, AudioWaveform,
 } from 'lucide-react'
 import {
   currentTrackAtom, isPlayingAtom, isBufferingAtom, volumeAtom, mutedAtom, shuffleAtom, repeatAtom,
   toggleShuffleAtom, cycleRepeatAtom, likedIdsAtom, toggleLikeAtom, panelAtom, streamMetaAtom, navigateAtom,
   sleepAtom, settingsAtom, showToastAtom, nowPlayingOpenAtom,
 } from '../store/player'
-import { events, current } from '../audio/engine'
+import { events, current, outputRate } from '../audio/engine'
 import { next, previous, seek } from '../audio/controller'
-import { Cover, IconBtn, formatTime, useOpenMenu, ArtistLink } from './ui'
+import { Cover, IconBtn, formatTime, useOpenMenu, ArtistLink, fileSpec, isHiRes } from './ui'
 import { useT } from '../i18n'
 import { useLiquidGlass } from './glass'
 
@@ -125,6 +125,16 @@ function QualityLabel() {
   const meta = useAtomValue(streamMetaAtom)
   const t = useT()
   if (!meta) return null
+  // A file on this PC says what it really is (Lossless, or its own format), not a streaming tier.
+  if (meta.engine === 'local') {
+    const label = meta.lossless ? t(isHiRes(meta) ? 'q.hires' : 'q.lossless') : fileSpec(meta)
+    return (
+      <span title={`${fileSpec(meta)} · ${t('loc.title')}${outputRate() ? ` · ${t('q.out', { n: outputRate() / 1000 })}` : ''}`} className={`inline-flex items-center gap-1 text-[11px] font-semibold ${meta.lossless ? 'text-zs-text/80' : 'text-zs-muted'}`}>
+        {meta.lossless && <AudioWaveform className="w-3 h-3" />}
+        {label}
+      </span>
+    )
+  }
   const zs = meta.quality === 'zs'
   const detail = `${meta.codec} ${meta.kbps} kbps · ${meta.sampleRate ? `${meta.sampleRate / 1000} kHz` : ''}${meta.engine === 'zs' ? ' · ZS Engine' : ''}`
   return (

@@ -115,6 +115,19 @@ export async function squareJpeg(file: File, px = 512): Promise<string | null> {
   return c.toDataURL('image/jpeg', 0.86)
 }
 
+/** "FLAC · 24-bit · 96 kHz": what a file on this PC really is. Hi-Res = 24-bit and more than 48 kHz (studio master). */
+export function fileSpec(m: { codec: string; bits?: number; sampleRate: number; kbps: number; lossless?: boolean }) {
+  const rate = m.sampleRate ? `${+(m.sampleRate / 1000).toFixed(1)} kHz` : ''
+  return [m.codec, m.lossless ? (m.bits ? `${m.bits}-bit` : '') : m.kbps ? `${m.kbps} kbps` : '', rate].filter(Boolean).join(' · ')
+}
+export const isHiRes = (m: { lossless?: boolean; bits?: number; sampleRate: number }) => !!m.lossless && (m.bits ?? 0) >= 24 && m.sampleRate > 48000
+
+/** Small tag next to a title: this song is a lossless file on this PC. */
+export function LosslessTag() {
+  const t = useT()
+  return <span className="ml-2 inline-flex items-center align-middle h-4 px-1.5 rounded-[5px] text-[9.5px] font-semibold tracking-wide text-zs-text/70 ring-1 ring-inset ring-white/20">{t('q.lossless').toUpperCase()}</span>
+}
+
 export function IconBtn({ onClick, title, active, disabled, className = '', children }: {
   onClick?: (e: React.MouseEvent) => void
   title: string

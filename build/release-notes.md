@@ -1,11 +1,13 @@
 Nouveautés
-- Nouvelle interface : une seule surface, plus de cadres séparés. Les listes s'effacent en fondu sous les titres et vers le lecteur, comme sur les apps Apple
-- Boutons plus sobres : rien ne se soulève au survol, un léger retour quand tu cliques
-- ZS AI synchronise les paroles 1,6 fois plus vite (même précision) et rend la mémoire deux fois plus tôt
-- ZS AI s'active ou se désactive dans Paramètres : désactivée, elle ne tourne jamais et n'utilise aucune mémoire
-- ZS Guard : sur les sons très forts, les crêtes sont arrondies au lieu d'être coupées net par la carte son. Fini les petits craquements, le reste du son reste identique au bit près
+- Badge Lossless sur tes fichiers sans perte (Sur ce PC) : FLAC, ALAC, WAV. « Hi-Res Lossless » pour les masters studio 24-bit au-delà de 48 kHz
+- Le lecteur affiche ce que le fichier est vraiment (format, bits, kHz) et la fréquence à laquelle ta carte son le joue
+- Volume égal entre tous les sons : Zsound mesure chaque son comme la radio (EBU R128) au lieu de se fier au chiffre de YouTube, streaming et fichiers du PC compris (Paramètres > Normaliser le volume)
+
+Améliorations
+- Paroles synchronisées en temps réel : chaque ligne et chaque mot suivent ce que tu entends, à une image près (avant : jusqu'à 0,2 s d'écart)
+- Le son tourne à la fréquence native de ta carte son : une conversion de moins sur les sorties à 44,1 kHz
 
 Correctifs
-- Une page qui plante n'emporte plus toute l'app : la musique continue et un bouton « Réessayer » la recharge
-- Si l'affichage plante (mémoire, pilote graphique), Zsound se relance tout seul au lieu de rester sur une fenêtre vide
-- ZS Quality décrit maintenant exactement le flux joué
+- Les paroles défilent de nouveau avec la chanson : la ligne chantée reste toujours visible
+- La qualité affichée ne reste plus celle du son précédent quand tu changes de son
+- Un fichier local avec perte (MP3…) affiche son vrai format au lieu d'une qualité de streaming

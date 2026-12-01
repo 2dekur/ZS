@@ -13,7 +13,7 @@ const MIME: Record<string, string> = {
 }
 const MAX_FILES = 20_000
 
-interface LocalTrack extends Track { path: string; mtime: number; codec: string; kbps: number; sampleRate: number; lossless: boolean }
+interface LocalTrack extends Track { path: string; mtime: number; codec: string; kbps: number; sampleRate: number; lossless: boolean; bits?: number }
 /** What the user changed in Zsound (the audio files themselves are never written). `cover`: version of a picked cover. */
 export interface LocalEdit { title?: string; artist?: string; album?: string; cover?: number }
 interface Index { folders: string[]; tracks: Record<string, LocalTrack>; edits?: Record<string, LocalEdit> }
@@ -35,7 +35,7 @@ const save = () => fs.writeFileSync(file, JSON.stringify(index))
 // hasOwn, not `in`: "constructor" is a valid 11-character id and would match the prototype.
 export const has = (id: string) => typeof id === 'string' && Object.hasOwn(index.tracks, id)
 export const folders = () => index.folders
-const strip = ({ path: _p, mtime: _m, codec: _c, kbps: _k, sampleRate: _s, lossless: _l, ...t }: LocalTrack): Track => t
+const strip = ({ path: _p, mtime: _m, codec: _c, kbps: _k, sampleRate: _s, lossless, bits: _b, ...t }: LocalTrack): Track => (lossless ? { ...t, lossless } : t)
 function shown(t: LocalTrack): Track {
   const e = index.edits?.[t.id]
   if (!e) return strip(t)
@@ -109,7 +109,8 @@ export async function scan(): Promise<Track[]> {
     let mtime = 0
     try { mtime = fs.statSync(p).mtimeMs } catch { continue }
     const known = index.tracks[id]
-    if (known && known.mtime === mtime) { next[id] = known; continue }
+    // `bits` arrived in 0.0.11: files indexed before are read once more to get it.
+    if (known && known.mtime === mtime && known.bits !== undefined) { next[id] = known; continue }
     try {
       const m = await parseFile(p, { duration: true, skipCovers: true })
       const guess = fromFileName(p)
@@ -124,6 +125,7 @@ export async function scan(): Promise<Track[]> {
         kbps: Math.round((m.format.bitrate ?? 0) / 1000),
         sampleRate: m.format.sampleRate ?? 0,
         lossless: m.format.lossless === true,
+        bits: m.format.bitsPerSample ?? 0,
       }
     } catch { /* unreadable file: skipped */ }
   }
@@ -182,5 +184,5 @@ export async function cover(id: string): Promise<Response> {
 
 export function meta(id: string) {
   const t = index.tracks[id]
-  return { quality: t.lossless ? 'zs' : 'high', codec: t.codec, kbps: t.kbps, sampleRate: t.sampleRate, loudnessDb: null, engine: 'local', itag: 0 }
+  return { quality: t.lossless ? 'zs' : 'high', codec: t.codec, kbps: t.kbps, sampleRate: t.sampleRate, loudnessDb: null, engine: 'local', itag: 0, lossless: t.lossless, bits: t.bits ?? 0 }
 }

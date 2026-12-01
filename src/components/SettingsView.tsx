@@ -7,7 +7,7 @@ import {
 } from '../store/player'
 import { toBackup, mergeBackup } from '../store/backup'
 import { ACTIONS, keysOf, comboOf, assign, pretty, type Action } from '../audio/keys'
-import { Toggle } from './ui'
+import { Toggle, fileSpec, isHiRes } from './ui'
 import { stopAi } from '../audio/zsai'
 import { useT, langAtom, LANGS, type Key } from '../i18n'
 import type { Quality } from '../types'
@@ -367,7 +367,9 @@ export default function SettingsView() {
         <p className="text-xs mt-3 text-zs-muted">
           {t('set.nowStreaming')} :{' '}
           <span className="text-zs-accent-light font-medium">
-            {meta ? `${t(`q.${meta.quality}` as Key)} · ${meta.codec} ${meta.kbps} kbps${meta.sampleRate ? ` · ${meta.sampleRate / 1000} kHz` : ''} · ${meta.engine === 'zs' ? 'ZS Engine' : 'fallback'}` : t('set.nothing')}
+            {!meta ? t('set.nothing') : meta.engine === 'local'
+              ? `${meta.lossless ? `${t(isHiRes(meta) ? 'q.hires' : 'q.lossless')} · ` : ''}${fileSpec(meta)} · ${t('loc.title')}`
+              : `${t(`q.${meta.quality}` as Key)} · ${meta.codec} ${meta.kbps} kbps${meta.sampleRate ? ` · ${meta.sampleRate / 1000} kHz` : ''} · ${meta.engine === 'zs' ? 'ZS Engine' : 'fallback'}`}
           </span>
         </p>
       </Section>

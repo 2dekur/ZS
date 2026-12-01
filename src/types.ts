@@ -9,6 +9,8 @@ export interface Track {
   albumId?: string
   duration: number
   thumbnail: string
+  /** A file on this PC in a lossless format (FLAC, ALAC, WAV): shown with the Lossless badge. */
+  lossless?: boolean
 }
 
 export interface Collection {
@@ -69,6 +71,9 @@ export interface StreamMeta {
   loudnessDb: number | null
   engine: 'zs' | 'fallback' | 'local'
   itag: number
+  /** Files on this PC: lossless format and its bit depth (16, 24…). */
+  lossless?: boolean
+  bits?: number
 }
 
 export type UpdateState =

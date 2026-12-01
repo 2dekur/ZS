@@ -3,7 +3,7 @@ import { Heart, Ellipsis, Play, AudioLines, CircleArrowDown } from 'lucide-react
 import {
   playContextAtom, currentTrackAtom, isPlayingAtom, likedIdsAtom, toggleLikeAtom, navigateAtom, downloadsAtom,
 } from '../store/player'
-import { Cover, formatTime, useOpenMenu, ArtistLink, dragProps, useReorder } from './ui'
+import { Cover, formatTime, useOpenMenu, ArtistLink, dragProps, useReorder, LosslessTag } from './ui'
 import { useT } from '../i18n'
 import type { Track } from '../types'
 
@@ -58,7 +58,7 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
             <div className="flex items-center gap-3 min-w-0">
               <Cover src={tr.thumbnail} size={96} className="w-11 h-11" rounded="rounded-xl" />
               <div className="min-w-0">
-                <div className={`text-[14px] truncate ${active ? 'text-zs-accent-light font-medium' : 'text-zs-text hl'}`}>{tr.title}</div>
+                <div className={`text-[14px] truncate ${active ? 'text-zs-accent-light font-medium' : 'text-zs-text hl'}`}>{tr.title}{tr.lossless && <LosslessTag />}</div>
                 <ArtistLink track={tr} />
               </div>
             </div>

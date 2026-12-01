@@ -2,12 +2,15 @@ import { EQ_BANDS } from '../store/player'
 import type { Settings } from '../types'
 import { loudnessCompensation } from './zsloudness'
 import { GUARD_IN, guardCurve } from './guard'
+import { gainFor } from './r128'
+import { loudnessOf } from './edges'
 
 // Three decks: the playing one, the next track (armed early: skip = instant switch) and the one just left
 // (kept loaded: going back = instant switch). The next track can also crossfade in, or start with no gap.
 // Graph: deck.el → source → level (per-track loudness) → fade → compLow → compHigh → dry → out
 //                                                                               ↘ preamp → EQ → wet → out
-interface Deck { el: HTMLAudioElement; level: GainNode; fade: GainNode; id: string | null; quality: string }
+// `gain`: the song's volume level, fixed when it starts (a level that changed mid-song would be heard).
+interface Deck { el: HTMLAudioElement; level: GainNode; fade: GainNode; id: string | null; quality: string; gain: number }
 
 const FORWARDED = ['timeupdate', 'progress', 'durationchange', 'emptied', 'playing', 'waiting', 'ended', 'error', 'loadedmetadata', 'pause'] as const
 
@@ -28,6 +31,15 @@ for (const [i, el] of els.entries()) {
 
 /** The element currently playing (for currentTime, duration, buffered). */
 export const current = () => els[active]
+/** The rate the sound card plays at (0 before the first song). */
+export const outputRate = () => ctx?.sampleRate ?? 0
+/** Where the listener is in the song right now: the element's position minus the sound card's delay (measured
+ *  ~70 ms on Windows). Lyrics follow this, not the decoder, so a line lights up when it is heard. */
+export function heardTime(): number {
+  const el = els[active]
+  const delay = ctx ? (ctx.baseLatency || 0) + (ctx.outputLatency || 0) : 0
+  return el.paused ? el.currentTime : Math.max(0, el.currentTime - delay)
+}
 
 let ctx: AudioContext | null = null
 let compLow: BiquadFilterNode
@@ -59,7 +71,11 @@ const levels = new Map<string, number>()
 const RAMP = 0.015
 // Same formula as loudnessGain() in electron/zsquality.ts.
 const loudnessGain = (db: number | null | undefined) => (db != null && db > 0 ? Math.pow(10, -db / 20) : 1)
-const levelOf = (id: string | null) => (settings?.normalize && id ? levels.get(id) ?? 1 : 1)
+// Zsound's own EBU R128 measure first (same level for streams and files on this PC), YouTube's figure until then.
+const levelFor = (id: string) => { const m = loudnessOf(id); return m ? gainFor(m) : levels.get(id) ?? 1 }
+const levelOf = (d: Deck) => (settings?.normalize && d.id ? d.gain : 1)
+// A deck nobody has heard yet can still take a better level.
+const unheard = (d: Deck) => d !== decks[active] || d.el.currentTime < 0.5
 
 function setParam(p: AudioParam, v: number) {
   p.setTargetAtTime(v, ctx!.currentTime, RAMP)
@@ -67,8 +83,9 @@ function setParam(p: AudioParam, v: number) {
 
 function graph(): AudioContext {
   if (ctx) return ctx
-  // 48 kHz is Opus's native rate: no resampling inside the graph.
-  const c = new AudioContext({ latencyHint: 'playback', sampleRate: 48000 })
+  // The sound card's own rate: forcing one (48 kHz) made a 44.1 kHz output convert twice. Now each source is
+  // converted once at most, and not at all when it already matches (Opus 48 kHz on a 48 kHz card).
+  const c = new AudioContext({ latencyHint: 'playback' })
   compLow = c.createBiquadFilter()
   compLow.type = 'lowshelf'
   compLow.frequency.value = 105
@@ -94,7 +111,7 @@ function graph(): AudioContext {
     c.createMediaElementSource(el).connect(level)
     level.connect(fade)
     fade.connect(compLow)
-    return { el, level, fade, id: null, quality: '' }
+    return { el, level, fade, id: null, quality: '', gain: 1 }
   })
   compLow.connect(compHigh)
   compHigh.connect(hpOut)
@@ -127,7 +144,7 @@ function apply() {
     hpOut.connect(preamp)
     wetConnected = true
   }
-  for (const d of decks) setParam(d.level.gain, levelOf(d.id))
+  for (const d of decks) setParam(d.level.gain, levelOf(d))
   const comp = decks[active]?.quality === 'zs' && settings.zsLoudness !== false ? loudnessCompensation(uiVolume) : { bass: 0, treble: 0 }
   setParam(compLow.gain, comp.bass)
   setParam(compHigh.gain, comp.treble)
@@ -258,14 +275,25 @@ export function applySettings(s: Settings) {
 export function setStreamMeta(id: string, meta: { quality: string; loudnessDb: number | null } | null) {
   if (!meta) return
   levels.set(id, loudnessGain(meta.loudnessDb))
-  for (const d of decks) if (d.id === id) d.quality = meta.quality
+  for (const d of decks) if (d.id === id) {
+    d.quality = meta.quality
+    if (unheard(d)) d.gain = levelFor(id)
+  }
   apply()
+}
+
+/** A song's loudness was just measured: decks holding it that nobody has heard yet take the new level. */
+export function refreshLevel(id: string) {
+  let changed = false
+  for (const d of decks) if (d.id === id && unheard(d)) { d.gain = levelFor(id); changed = true }
+  if (changed) apply()
 }
 
 function prepareDeck(d: Deck, videoId: string, quality: string, startAt: number) {
   d.id = videoId
   d.quality = quality
-  if (ctx) d.level.gain.value = levelOf(videoId)
+  d.gain = levelFor(videoId)
+  if (ctx) d.level.gain.value = levelOf(d)
   d.el.src = `zsa://stream/${videoId}?q=${quality}`
   d.el.playbackRate = d.el.defaultPlaybackRate
   if (startAt > 0) d.el.addEventListener('loadedmetadata', () => { d.el.currentTime = startAt }, { once: true })

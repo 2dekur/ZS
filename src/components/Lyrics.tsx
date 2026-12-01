@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Languages, ChevronDown, Check, Sparkles, LoaderCircle, Mic, Minus, Plus } from 'lucide-react'
 import { currentTrackAtom, settingsAtom, isPlayingAtom, karaokeAtom, showToastAtom } from '../store/player'
-import { events, current as currentEl } from '../audio/engine'
+import { events, current as currentEl, heardTime } from '../audio/engine'
+import { lineAt, litCount, LINE_LEAD } from '../audio/lyricsync'
 import { seek } from '../audio/controller'
 import { transcribe, collapseRepeats, type AiStage } from '../audio/zsai'
 import { useT } from '../i18n'
@@ -89,55 +90,65 @@ export function TranslateMenu({ className = '' }: { className?: string }) {
 
 // Karaoke: the words of the line being sung light up one by one. With ZS AI timings each word lights exactly
 // when it is sung; otherwise the timing is spread over the line by length (lyrics only carry a start per line).
-function KaraokeLine({ text, start, next, words, shift = 0 }: { text: string; start: number; next?: number; words?: { t: number; w: string }[]; shift?: number }) {
-  const [now, setNow] = useState(() => currentEl().currentTime)
+// The clock lyrics follow: what is heard now (engine.heardTime), read every frame while the song plays and once on
+// pause or seek. `on` should only set state when its result changes, so a frame with nothing new renders nothing.
+function useHeardClock(on: (t: number) => void, deps: unknown[]) {
+  const cb = useRef(on)
+  cb.current = on
   useEffect(() => {
-    const on = () => setNow(currentEl().currentTime)
-    events.addEventListener('timeupdate', on)
-    return () => events.removeEventListener('timeupdate', on)
-  }, [])
+    let raf = 0
+    const tick = () => {
+      cb.current(heardTime())
+      raf = currentEl().paused ? 0 : requestAnimationFrame(tick)
+    }
+    const kick = () => { cancelAnimationFrame(raf); tick() }
+    kick()
+    // 'timeupdate' also comes after a seek and when a paused song is moved; 'playing' restarts the frame loop.
+    for (const ev of ['playing', 'pause', 'timeupdate']) events.addEventListener(ev, kick)
+    return () => {
+      cancelAnimationFrame(raf)
+      for (const ev of ['playing', 'pause', 'timeupdate']) events.removeEventListener(ev, kick)
+    }
+  }, deps) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function KaraokeLine({ text, start, next, words, shift = 0 }: { text: string; start: number; next?: number; words?: { t: number; w: string }[]; shift?: number }) {
+  const parts = useMemo(() => text.split(/(\s+)/), [text])
+  const [lit, setLit] = useState(0)
+  useHeardClock((t) => setLit(litCount(parts, t - shift, start - shift, next === undefined ? undefined : next - shift, words)), [parts, start, next, words, shift])
   if (words?.length) {
-    return <>{words.map((x, i) => <span key={i} className={x.t + shift <= now + 0.1 ? 'kara-on' : undefined}>{x.w}{i < words.length - 1 ? ' ' : ''}</span>)}</>
+    return <>{words.map((x, i) => <span key={i} className={i < lit ? 'kara-on' : undefined}>{x.w}{i < words.length - 1 ? ' ' : ''}</span>)}</>
   }
-  const end = Math.min(next ?? Infinity, start + Math.max(1.2, text.length * 0.075))
-  const p = Math.min(1, Math.max(0, (now + 0.15 - start) / Math.max(0.5, end - start)))
-  let at = 0
-  return (
-    <>
-      {text.split(/(\s+)/).map((w, i) => {
-        const lit = at / text.length < p
-        at += w.length
-        return <span key={i} className={lit ? 'kara-on' : undefined}>{w}</span>
-      })}
-    </>
-  )
+  return <>{parts.map((w, i) => <span key={i} className={i < lit ? 'kara-on' : undefined}>{w}</span>)}</>
 }
 
 function SyncedLines({ lines, tr, big, scale, shift, onShare }: { lines: LyricLine[]; tr: string[] | null; big?: boolean; scale: number; shift: number; onShare: (text: string, translation?: string) => void }) {
   const [active, setActive] = useState(-1)
   const box = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    const onTime = () => {
-      // A small lead so the line is on screen as it starts, not after. `shift`: the user's timing fix for this song.
-      const now = currentEl().currentTime + 0.15 - shift
-      let i = lines.findIndex((l) => l.time > now) - 1
-      if (i === -2) i = lines.length - 1
-      setActive(i)
-    }
-    onTime()
-    events.addEventListener('timeupdate', onTime)
-    return () => events.removeEventListener('timeupdate', onTime)
-  }, [lines, shift])
+  // `shift`: the user's timing fix for this song (seconds added to every line).
+  useHeardClock((t) => setActive(lineAt(lines, t + LINE_LEAD - shift)), [lines, shift])
 
-  // Scroll only when the line leaves the middle band: one smooth scroll every few lines instead of every line (CPU).
+  // The sung line stays at a third of the height, one smooth move per line. The scroller is found by what scrolls,
+  // not by position in the tree (a wrapper once made the lyrics stop following). Reading back pauses it 3 s.
+  const userUntil = useRef(0)
   useEffect(() => {
-    const line = box.current?.querySelector<HTMLElement>(`[data-line="${active}"]`)
-    const pane = box.current?.parentElement
-    if (!line || !pane) return
-    const view = pane.getBoundingClientRect()
-    const at = (line.getBoundingClientRect().top - view.top) / view.height
-    if (at < 0.25 || at > 0.6) line.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    let el = box.current?.parentElement ?? null
+    while (el && !(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement
+    if (!el) return
+    const pause = () => { userUntil.current = performance.now() + 3000 }
+    el.addEventListener('wheel', pause, { passive: true })
+    el.addEventListener('touchmove', pause, { passive: true })
+    scroller.current = el
+    return () => { el!.removeEventListener('wheel', pause); el!.removeEventListener('touchmove', pause) }
+  }, [lines])
+  const scroller = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const pane = scroller.current
+    const line = box.current?.querySelector<HTMLElement>(`[data-line="${Math.max(0, active)}"]`)
+    if (!pane || !line || performance.now() < userUntil.current) return
+    const top = line.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop
+    pane.scrollTo({ top: Math.max(0, top - pane.clientHeight * 0.33), behavior: 'smooth' })
   }, [active])
 
   return (

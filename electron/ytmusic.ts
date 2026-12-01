@@ -12,6 +12,8 @@ export interface Track {
   albumId?: string
   duration: number
   thumbnail: string
+  /** A file on this PC in a lossless format (FLAC, ALAC, WAV): shown with the Lossless badge. */
+  lossless?: boolean
 }
 
 export interface ArtistPage {

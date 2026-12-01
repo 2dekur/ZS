@@ -1,6 +1,8 @@
 // Smart transitions: where a song's sound really starts and ends (silent intros and outros), measured once on its
-// audio. Decoded at 8 kHz so it stays light (~10 MB for a 3 min song, freed right after). Replaces a live level
+// audio (decoded once, freed right after). Replaces a live level
 // meter that misread loud passages as silence and cut songs short.
+
+import { measure } from './r128'
 
 export interface Edges { head: number; tail: number; duration: number }
 
@@ -29,17 +31,35 @@ export function edgesFromSamples(samples: Float32Array, rate: number): Edges {
 }
 
 const done = new Map<string, Edges | null>()
-const pending = new Set<string>()
+const pending = new Map<string, Promise<void>>()
 
-/** Starts measuring a song (playing or next: served from ZS Buffer in RAM, no extra download). */
-export function analyze(id: string, quality: string) {
-  if (done.has(id) || pending.has(id)) return
-  pending.add(id)
-  fetch(`zsa://stream/${id}?q=${quality}`)
+// Loudness per song (EBU R128), kept between sessions: a song is measured once, ever (last 3000 songs).
+const LOUD_KEY = 'zs.lufs'
+let loud: Record<string, [number, number]> = {}
+try { loud = JSON.parse(localStorage.getItem(LOUD_KEY) ?? '{}') } catch { /* fresh */ }
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+function remember(id: string, m: { lufs: number; peakDb: number }) {
+  delete loud[id]
+  loud[id] = [Math.round(m.lufs * 10) / 10, Math.round(m.peakDb * 10) / 10]
+  const keys = Object.keys(loud)
+  for (const k of keys.slice(0, Math.max(0, keys.length - 3000))) delete loud[k]
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => { try { localStorage.setItem(LOUD_KEY, JSON.stringify(loud)) } catch { /* full: kept for this session */ } }, 2000)
+}
+
+/** Starts measuring a song (playing or next: served from ZS Buffer in RAM, no extra download): where its sound
+ *  starts and ends, and how loud it is. Decoded once at 16 kHz stereo (~25 MB for 3 min, freed right after). */
+export function analyze(id: string, quality: string): Promise<void> {
+  if (done.has(id)) return Promise.resolve()
+  const running = pending.get(id)
+  if (running) return running
+  const job = fetch(`zsa://stream/${id}?q=${quality}`)
     .then(async (res) => {
       if (!res.ok) return null
-      const audio = await new OfflineAudioContext(1, 8000, 8000).decodeAudioData(await res.arrayBuffer())
-      return edgesFromSamples(audio.getChannelData(0), audio.sampleRate)
+      const audio = await new OfflineAudioContext(2, 16000, 16000).decodeAudioData(await res.arrayBuffer())
+      const channels = Array.from({ length: Math.min(2, audio.numberOfChannels) }, (_, c) => audio.getChannelData(c))
+      if (!loud[id]) { const m = measure(channels, audio.sampleRate); if (m) remember(id, m) }
+      return edgesFromSamples(channels[0], audio.sampleRate)
     })
     .catch(() => null)
     .then((e) => {
@@ -47,7 +67,11 @@ export function analyze(id: string, quality: string) {
       if (done.size > 30) done.delete(done.keys().next().value!)
     })
     .finally(() => pending.delete(id))
+  pending.set(id, job)
+  return job
 }
 
 /** The measured edges, or undefined while they're not ready. */
 export const edgesOf = (id: string) => done.get(id) ?? undefined
+/** The measured loudness, or undefined before the song's first analysis. */
+export const loudnessOf = (id: string) => (loud[id] ? { lufs: loud[id][0], peakDb: loud[id][1] } : undefined)

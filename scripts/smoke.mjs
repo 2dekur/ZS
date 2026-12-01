@@ -1,0 +1,151 @@
+// Release check on the built app: `pnpm smoke` (after `electron-builder --dir`). Starts release/win-unpacked in a
+// fresh throwaway profile, then plays a stream and a lossless file, follows synced lyrics, walks every page, and fails
+// on any JavaScript error. Only the process it starts is stopped; the installed Zsound and your profile are never used.
+import { spawn, execFileSync } from 'child_process'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+
+const exe = path.resolve(process.argv[2] ?? 'release/win-unpacked/Zsound.exe')
+const port = 9336
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zsound-smoke-'))
+const profile = path.join(root, 'profile')
+const music = path.join(root, 'music')
+fs.mkdirSync(profile)
+fs.mkdirSync(music)
+
+// A 24-bit / 96 kHz WAV (lossless, Hi-Res) in a folder the profile already knows.
+{
+  const sr = 96000, ch = 2, n = sr * 8, data = Buffer.alloc(n * ch * 3)
+  for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) data.writeIntLE(Math.round(Math.sin((2 * Math.PI * 440 * i) / sr) * 0.3 * 8388607), (i * ch + c) * 3, 3)
+  const h = Buffer.alloc(44)
+  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8); h.write('fmt ', 12); h.writeUInt32LE(16, 16)
+  h.writeUInt16LE(1, 20); h.writeUInt16LE(ch, 22); h.writeUInt32LE(sr, 24); h.writeUInt32LE(sr * ch * 3, 28); h.writeUInt16LE(ch * 3, 32)
+  h.writeUInt16LE(24, 34); h.write('data', 36); h.writeUInt32LE(data.length, 40)
+  fs.writeFileSync(path.join(music, 'Smoke Test - HiRes Tone.wav'), Buffer.concat([h, data]))
+  fs.writeFileSync(path.join(profile, 'local.json'), JSON.stringify({ folders: [music], tracks: {} }))
+}
+
+const results = []
+const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`) }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const t0 = performance.now()
+const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`], { stdio: 'ignore' })
+let ws
+try {
+  let page
+  for (let i = 0; i < 300 && !page; i++) {
+    try { page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page' && !t.url.includes('#mini')) } catch { /* not up yet */ }
+    if (!page) await sleep(50)
+  }
+  if (!page) throw new Error('the app did not start')
+  ws = new WebSocket(page.webSocketDebuggerUrl)
+  await new Promise((r) => (ws.onopen = r))
+  let id = 0
+  const pending = new Map()
+  const errors = []
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data)
+    if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id) }
+    if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails?.exception?.description?.split('\n')[0] ?? 'exception')
+    if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push(d.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 200))
+  }
+  const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })) })
+  const ev = async (expr) => {
+    const r = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true })
+    if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? 'eval failed')
+    return r.result?.result?.value
+  }
+  await send('Runtime.enable')
+
+  // Helpers inside the page: find buttons by label (French or English), read the player.
+  await ev(`
+    window.__s = {
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      btn: (re) => [...document.querySelectorAll('button')].find((b) => re.test(b.getAttribute('aria-label') || b.title || b.textContent || '')),
+      label: () => document.querySelector('.player-bar span[title]')?.textContent ?? '',
+    }
+    const p = HTMLMediaElement.prototype.play
+    window.__decks = new Set()
+    HTMLMediaElement.prototype.play = function () { window.__decks.add(this); return p.apply(this, arguments) }
+  `)
+
+  const ready = await ev(`for (let i = 0; i < 200; i++) { if (document.querySelector('main h1')) return true; await __s.sleep(50) } return false`)
+  check('starts and shows Home', ready, ready ? `${Math.round(performance.now() - t0)} ms` : '')
+
+  // 1. A stream plays and its time moves.
+  const stream = await ev(`
+    document.querySelectorAll('aside .nav-item')[1].click(); await __s.sleep(300)
+    const input = document.querySelector('main input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Damso Macarena')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    for (let i = 0; i < 60 && !document.querySelector('main .track-row'); i++) await __s.sleep(100)
+    document.querySelector('main .track-row')?.click()
+    for (let i = 0; i < 80; i++) { const el = [...window.__decks].find((d) => !d.paused && d.currentTime > 1); if (el) return { t: el.currentTime, label: __s.label() }; await __s.sleep(100) }
+    return null`)
+  check('a stream plays', stream, stream ? `${stream.t.toFixed(1)} s, ${stream.label}` : 'no sound after 8 s')
+  check('stream quality label is a streaming tier', stream && !/Lossless/.test(stream.label), stream?.label)
+
+  // 2. Synced lyrics: the sung line stays in view while the song plays.
+  const lyrics = await ev(`
+    if (!/Paroles|Lyrics/.test(document.querySelector('aside.slide-in h2')?.textContent || '')) __s.btn(/^(Paroles|Lyrics)$/)?.click()
+    for (let i = 0; i < 100 && !document.querySelector('aside.slide-in [data-line]'); i++) await __s.sleep(100)
+    if (!document.querySelector('aside.slide-in [data-line]')) return null
+    const el = [...window.__decks].find((d) => !d.paused); el.currentTime = 40
+    const pane = document.querySelector('aside.slide-in .edge-fade'), pos = []
+    for (let i = 0; i < 8; i++) {
+      await __s.sleep(1000)
+      const line = [...document.querySelectorAll('aside.slide-in [data-line]')].find((b) => b.className.includes('text-zs-text/55'))
+      if (line) { const p = pane.getBoundingClientRect(), l = line.getBoundingClientRect(); pos.push(Math.round((l.top - p.top) / p.height * 100)) }
+    }
+    return pos`)
+  check('synced lyrics appear', lyrics, lyrics ? '' : 'no synced lines in 10 s')
+  check('the sung line stays in view', lyrics?.length && lyrics.every((p) => p >= 0 && p <= 85), lyrics?.join(' '))
+
+  // 3. A lossless file on this PC: badge in the list, Hi-Res label in the player.
+  const local = await ev(`
+    await window.zsound.localRescan()
+    document.querySelectorAll('aside .nav-item')[2].click(); await __s.sleep(500)
+    ;[...document.querySelectorAll('main .card')].find((c) => /Sur ce PC|On this PC/.test(c.innerText))?.click(); await __s.sleep(800)
+    const row = [...document.querySelectorAll('main .track-row')].find((r) => /HiRes Tone/.test(r.innerText))
+    if (!row) return null
+    const tag = /LOSSLESS/.test(row.innerText)
+    row.click()
+    for (let i = 0; i < 40; i++) { if (/Lossless/.test(__s.label())) break; await __s.sleep(100) }
+    return { tag, label: __s.label() }`)
+  check('local file listed with LOSSLESS tag', local?.tag)
+  check('player says Hi-Res Lossless', local && /Hi-Res Lossless/.test(local.label), local?.label)
+
+  // 4. Back to a stream: never shows the previous file's Lossless label.
+  const back = await ev(`
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', ctrlKey: true, bubbles: true }))
+    const seen = []
+    for (let i = 0; i < 40; i++) { await __s.sleep(100); const l = __s.label(); if (seen.at(-1) !== l) seen.push(l) }
+    return seen`)
+  check('no stale Lossless label after leaving the file', back?.length && !/Lossless/.test(back.at(-1)), back?.join(' > '))
+
+  // 5. Every page opens without the "this page ran into a problem" screen.
+  const pages = await ev(`
+    const bad = []
+    for (const [i, n] of [...document.querySelectorAll('aside .nav-item')].entries()) {
+      n.click(); await __s.sleep(900)
+      if (/rencontré un problème|ran into a problem/.test(document.querySelector('main')?.innerText || '')) bad.push(i)
+    }
+    return bad`)
+  check('every page opens', pages && !pages.length, pages?.length ? `broken: ${pages}` : '')
+
+  check('no JavaScript errors', !errors.length, errors.slice(0, 3).join(' | '))
+} catch (e) {
+  check('run', false, String(e.message ?? e))
+} finally {
+  ws?.close()
+  // Only the process tree this script started.
+  try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch { /* already gone */ }
+  await sleep(1500)
+  try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a file still locked: left in %TEMP% */ }
+}
+
+const failed = results.filter((r) => !r.ok)
+console.log(failed.length ? `\nSMOKE FAILED: ${failed.length} of ${results.length}` : `\nSMOKE OK: ${results.length} checks`)
+process.exit(failed.length ? 1 : 0)

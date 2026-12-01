@@ -173,6 +173,8 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
     engine.load(t.id, quality, startAt)
     if (store.get(isPlayingAtom)) playSafe()
   }
+  // Never show the previous song's quality (a "Lossless" file followed by a stream) while this one's arrives.
+  store.set(streamMetaAtom, null)
   window.zsound.streamInfo(t.id, quality).then((m) => {
     if (loadedId !== t.id) return
     store.set(streamMetaAtom, m)
@@ -249,9 +251,9 @@ function onTime() {
   const nxt = nextTrack()
   if (!nxt || (e.currentTime < 2 && left > fade + 12)) return
   const quality = settings().quality
-  if (cur) analyze(cur.id, quality)
+  if (cur) void analyze(cur.id, quality).then(() => engine.refreshLevel(cur.id))
   if (!engine.has(nxt.id)) {
-    analyze(nxt.id, quality)
+    void analyze(nxt.id, quality).then(() => engine.refreshLevel(nxt.id))
     engine.arm(nxt.id, quality)
     window.zsound.streamInfo(nxt.id, quality).then((m) => engine.setStreamMeta(nxt.id, m))
     return
