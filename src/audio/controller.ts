@@ -55,7 +55,8 @@ function sleepNow() {
 
 function playSafe() {
   engine.play().catch((e: DOMException) => {
-    if (e.name !== 'AbortError') store.set(isPlayingAtom, false)
+    // NotSupportedError = the source failed to load: onError decides (retry, wait for the network, or skip).
+    if (e.name !== 'AbortError' && e.name !== 'NotSupportedError') store.set(isPlayingAtom, false)
   })
 }
 
@@ -282,10 +283,38 @@ function onError() {
   }
   // Never skip or resume on our own while the user has paused.
   if (!store.get(isPlayingAtom)) return
+  const failed = loadedId
+  void window.zsound.online().then((online) => {
+    if (!store.get(isPlayingAtom) || loadedId !== failed) return
+    if (!online) return waitForNetwork(failed)
+    skipUnplayable(failed)
+  })
+}
+
+// No network: keep wanting to play (spinner), say it once, try again every 5 s and as soon as Windows reports the
+// network back. Skipping instead would run through the whole queue in a second and stop.
+let netRetry: ReturnType<typeof setTimeout> | undefined
+let netSaid = false
+function waitForNetwork(failed: string) {
+  if (!netSaid) store.set(showToastAtom, tr('toast.waitNet'))
+  netSaid = true
+  store.set(isBufferingAtom, true)
+  clearTimeout(netRetry)
+  netRetry = setTimeout(() => retryAfterNetwork(failed), 5000)
+}
+function retryAfterNetwork(failed: string) {
+  clearTimeout(netRetry)
+  if (!store.get(isPlayingAtom) || loadedId !== failed) return
+  recovered = null
+  loadCurrent({ startAt: el().currentTime, fresh: false })
+}
+window.addEventListener('online', () => { if (netSaid && loadedId) retryAfterNetwork(loadedId) })
+
+// Online but this song will not play (removed, region-locked): say so and go on to the next one.
+function skipUnplayable(failed: string) {
   const t = store.get(currentTrackAtom)
   store.set(showToastAtom, tr('toast.cantPlay', { t: t?.title ?? '' }))
   store.set(isBufferingAtom, false)
-  const failed = loadedId
   setTimeout(() => {
     if (!store.get(isPlayingAtom) || loadedId !== failed) return
     if (!store.set(nextAtom)) store.set(isPlayingAtom, false)
@@ -420,6 +449,7 @@ export function startController() {
   engine.events.addEventListener('timeupdate', onTime)
   engine.events.addEventListener('ended', () => void onEnded())
   engine.events.addEventListener('error', onError)
+  engine.events.addEventListener('playing', () => { netSaid = false; clearTimeout(netRetry) })
 
   if ('mediaSession' in navigator) {
     const ms = navigator.mediaSession

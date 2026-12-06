@@ -31,7 +31,8 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const t0 = performance.now()
-const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`], { stdio: 'ignore' })
+// --inspect: the main process too, to cut the engine's network in check 5.
+const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, `--inspect=${port + 1}`], { stdio: 'ignore' })
 let ws
 try {
   let page
@@ -125,7 +126,29 @@ try {
     return seen`)
   check('no stale Lossless label after leaving the file', back?.length && !/Lossless/.test(back.at(-1)), back?.join(' > '))
 
-  // 5. Every page opens without the "this page ran into a problem" screen.
+  // 5. Network cut: a song that cannot load waits (no stop, one message), then plays by itself when it comes back.
+  const insp = (await (await fetch(`http://127.0.0.1:${port + 1}/json`)).json())[0]
+  const mws = new WebSocket(insp.webSocketDebuggerUrl)
+  await new Promise((r) => (mws.onopen = r))
+  const mainEval = (js) => new Promise((r) => { mws.onmessage = (m) => r(JSON.parse(m.data)); mws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(() => { const electron = process.mainModule.require('electron'); ${js} })()` } })) })
+  await mainEval(`const nf = electron.net.fetch.bind(electron.net); electron.net.fetch = (...a) => globalThis.__offline ? Promise.reject(new TypeError('offline (smoke)')) : nf(...a); const gf = globalThis.fetch; globalThis.fetch = (...a) => globalThis.__offline ? Promise.reject(new TypeError('offline (smoke)')) : gf(...a)`)
+  await mainEval('globalThis.__offline = true')
+  const offline = await ev(`
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, bubbles: true }))
+    await __s.sleep(300)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, bubbles: true }))
+    let toast = ''
+    for (let i = 0; i < 60; i++) { toast ||= document.querySelector('[role=status]')?.textContent ?? ''; await __s.sleep(100) }
+    return { toast, waiting: !!__s.btn(/^Pause$/) }`)
+  check('offline: waits instead of stopping', offline?.waiting && /connexion|connection/i.test(offline.toast), offline?.toast)
+  await mainEval('globalThis.__offline = false')
+  const resumed = await ev(`
+    for (let i = 0; i < 150; i++) { const el = [...window.__decks].find((d) => !d.paused && d.currentTime > 0.5); if (el) return true; await __s.sleep(100) }
+    return false`)
+  check('network back: plays again by itself', resumed)
+  mws.close()
+
+  // 6. Every page opens without the "this page ran into a problem" screen.
   const pages = await ev(`
     const bad = []
     for (const [i, n] of [...document.querySelectorAll('aside .nav-item')].entries()) {

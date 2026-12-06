@@ -500,6 +500,8 @@ ipcMain.handle('import:link', async (e, url) => {
   const res = await importLink(str(url, 500), (done, total) => e.sender.send('import:progress', { done, total }))
   return { name: res.name, tracks: res.tracks, missed: res.missed.length }
 })
+// Is the internet reachable? A song that fails to load while offline waits for the network instead of being skipped.
+ipcMain.handle('net:online', () => net.fetch('https://www.youtube.com/generate_204', { method: 'HEAD', signal: AbortSignal.timeout(3000) }).then((r) => r.status < 500, () => false))
 ipcMain.handle('cover:color', (_e, url) => coverColor(str(url, 500)).catch(() => null))
 // A cover as a data URL, for share images (a cover drawn straight from Google would block the canvas export).
 ipcMain.handle('cover:data', async (_e, url) => {

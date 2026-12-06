@@ -209,6 +209,8 @@ declare global {
       startup: (on?: boolean) => Promise<boolean>
       copyImage: (dataUrl: string) => Promise<boolean>
       coverData: (url: string) => Promise<string | null>
+      /** Can the internet be reached right now (3 s test). */
+      online: () => Promise<boolean>
       download: (tracks: Track[], q: Quality) => void
       removeDownload: (id: string) => void
       downloads: () => Promise<{ track: Track; size: number; savedAt: number }[]>
