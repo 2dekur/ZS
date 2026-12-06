@@ -209,6 +209,19 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   assert.ok(Math.abs(20 * Math.log10(gainFor({ lufs: -18, peakDb: -2 })) - 1) < 1e-9, 'never past 1 dB under the peak')
 }
 
+{
+  // Featured artists without a page link are kept ("Leto et OG Plugging"); album and duration are not artists.
+  const { bylineArtists } = await import('../electron/ytmusic.ts')
+  const link = (text: string, id: string, type = 'MUSIC_PAGE_TYPE_ARTIST') => ({ text, navigationEndpoint: { browseEndpoint: { browseId: id, browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: type } } } } })
+  const plain = (text: string) => ({ text })
+  const flash = bylineArtists([link('Leto', 'UCleto'), plain(' et '), plain('OG Plugging'), plain(' • '), link('Rue André Bréchet', 'MPREb', 'MUSIC_PAGE_TYPE_ALBUM'), plain(' • '), plain('2:59')])
+  assert.deepEqual(flash, { names: ['Leto', 'OG Plugging'], ids: ['UCleto', ''] })
+  const three = bylineArtists([plain('Chanson'), plain(' • '), link('A', 'UCa'), plain(', '), link('B', 'UCb'), plain(' & '), plain('C'), plain(' • '), plain('3:01')])
+  assert.deepEqual(three.names, ['A', 'B', 'C'], 'the segment around the artists only')
+  assert.deepEqual(bylineArtists([link('Tyler, The Creator', 'UCt')]).names, ['Tyler, The Creator'], 'a linked name is never split')
+  assert.deepEqual(bylineArtists([plain('Some text')]).names, [], 'no artist link: caller falls back')
+}
+
 // Insights: stats + smart playlists from the play log.
 const { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } = await import('../src/audio/insights.ts')
 const now = Date.UTC(2026, 10, 26, 20)

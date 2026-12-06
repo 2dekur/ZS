@@ -115,6 +115,40 @@ export function hiRes(thumbs: any[] | undefined): string {
   return url.replace(/=w\d+-h\d+/, '=w544-h544')
 }
 
+const isArtist = (r: any) => pageType(r) === 'MUSIC_PAGE_TYPE_ARTIST'
+
+/** Every artist of a byline, linked or not: "Leto{link} et OG Plugging • Album • 2:59" is Leto AND OG Plugging (a
+ *  featured artist often has no page link). Takes the part around the first artist link, up to the "•" separators,
+ *  and splits plain text on the joiners YouTube uses. ids[i] is '' for a name without a link. */
+export function bylineArtists(rs: any[]): { names: string[]; ids: string[] } {
+  const names: string[] = []
+  const ids: string[] = []
+  const first = rs.findIndex(isArtist)
+  if (first < 0) return { names, ids }
+  let a = first
+  while (a > 0 && rs[a - 1].text.trim() !== '•') a--
+  let b = first
+  while (b < rs.length - 1 && rs[b + 1].text.trim() !== '•') b++
+  for (const r of rs.slice(a, b + 1)) {
+    if (isArtist(r)) { names.push(r.text.trim()); ids.push(browseId(r) ?? ''); continue }
+    for (const part of String(r.text).split(/\s*(?:,|&|×|\s(?:et|and|x|feat\.?|ft\.?)\s)\s*/i)) {
+      const n = part.trim()
+      if (n) { names.push(n); ids.push('') }
+    }
+  }
+  return { names, ids }
+}
+
+/** The artist fields of a Track from a byline: "A, B" in `artist`, one id per name when there are several. */
+function artistFields(rs: any[], fallback?: string, fallbackId?: string): Pick<Track, 'artist' | 'artistId' | 'artistIds'> {
+  const { names, ids } = bylineArtists(rs)
+  return {
+    artist: names.length ? names.join(', ') : fallback ?? 'Unknown',
+    artistId: ids[0] || fallbackId,
+    ...(names.length > 1 ? { artistIds: ids } : {}),
+  }
+}
+
 interface Fallback { thumbnail?: string; artist?: string; artistId?: string; album?: string; albumId?: string }
 
 function parseListItem(it: any, fb: Fallback = {}): Track | null {
@@ -124,17 +158,15 @@ function parseListItem(it: any, fb: Fallback = {}): Track | null {
   const cols: any[] = (it.flexColumns ?? []).map((c: any) => c.musicResponsiveListItemFlexColumnRenderer?.text)
   const meta: any[] = cols.slice(1).flatMap(runs)
   const fixed = runs(it.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text)
-  const artistRuns = meta.filter((r) => pageType(r) === 'MUSIC_PAGE_TYPE_ARTIST')
-  const artists = artistRuns.map((r) => r.text)
+  // Artists from the one column that holds them (columns are not "•"-separated from each other).
+  const artistCol = cols.slice(1).map(runs).find((rs) => rs.some(isArtist)) ?? []
   const firstMeta = runs(cols[1]).find((r) => !isSeparator(r.text) && !DURATION.test(r.text))?.text
   const albumRun = meta.find((r) => pageType(r) === 'MUSIC_PAGE_TYPE_ALBUM')
   const dur = [...meta, ...fixed].map((r) => r.text).find((t) => DURATION.test(t))
   return {
     id,
     title: text(cols[0]) || 'Unknown',
-    artist: artists.length ? artists.join(', ') : firstMeta ?? fb.artist ?? 'Unknown',
-    artistId: browseId(artistRuns[0]) ?? fb.artistId,
-    ...(artists.length > 1 ? { artistIds: artistRuns.map((r) => browseId(r) ?? '') } : {}),
+    ...artistFields(artistCol, firstMeta ?? fb.artist, fb.artistId),
     album: albumRun?.text ?? fb.album ?? '',
     albumId: browseId(albumRun) ?? fb.albumId,
     duration: parseDuration(dur),
@@ -145,15 +177,11 @@ function parseListItem(it: any, fb: Fallback = {}): Track | null {
 function parsePanelItem(v: any): Track | null {
   if (!v?.videoId) return null
   const by = runs(v.longBylineText)
-  const artistRuns = by.filter((r) => pageType(r) === 'MUSIC_PAGE_TYPE_ARTIST')
-  const artists = artistRuns.map((r) => r.text)
   const albumRun = by.find((r) => pageType(r) === 'MUSIC_PAGE_TYPE_ALBUM')
   return {
     id: v.videoId,
     title: text(v.title) || 'Unknown',
-    artist: artists.length ? artists.join(', ') : by[0]?.text ?? 'Unknown',
-    artistId: browseId(artistRuns[0]),
-    ...(artists.length > 1 ? { artistIds: artistRuns.map((r) => browseId(r) ?? '') } : {}),
+    ...artistFields(by, by[0]?.text),
     album: albumRun?.text ?? '',
     albumId: browseId(albumRun),
     duration: parseDuration(text(v.lengthText)),
@@ -235,12 +263,7 @@ function parseShelf(c: any): Shelf | null {
     const videoId = r.navigationEndpoint?.watchEndpoint?.videoId
     const sub = runs(r.subtitle)
     if (videoId) {
-      const artistRuns = sub.filter((x) => pageType(x) === 'MUSIC_PAGE_TYPE_ARTIST')
-      tracks.push({
-        id: videoId, title: text(r.title), artist: artistRuns.map((x) => x.text).join(', ') || text(r.subtitle),
-        artistId: browseId(artistRuns[0]), album: '', duration: 0, thumbnail,
-        ...(artistRuns.length > 1 ? { artistIds: artistRuns.map((x) => browseId(x) ?? '') } : {}),
-      })
+      tracks.push({ id: videoId, title: text(r.title), ...artistFields(sub, text(r.subtitle)), album: '', duration: 0, thumbnail })
       continue
     }
     const id = browseId(r)

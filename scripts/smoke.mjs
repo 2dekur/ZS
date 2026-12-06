@@ -159,8 +159,8 @@ try {
       for (let i = 0; i < 30 && !/HiRes Tone/.test(title()); i++) { if (seen.at(-1) !== title()) seen.push(title()); await __s.sleep(100) }
     }
     clearInterval(watch)
-    return { title: title(), toast: toasts.find((t) => /connexion|connection/i.test(t)) ?? '', seen: seen.join(' > ') }`)
-  check('offline: goes on with a song on this PC', /HiRes Tone/.test(jump?.title ?? '') && jump?.toast, `${jump?.seen} > ${jump?.title} / ${jump?.toast || 'no offline message'}`)
+    return { title: title(), toast: toasts.find((t) => /connexion|connection/i.test(t)) ?? '', seen: seen.join(' > '), all: toasts.join(' | ') }`)
+  check('offline: goes on with a song on this PC', /HiRes Tone/.test(jump?.title ?? '') && jump?.toast, `${jump?.seen} > ${jump?.title} / ${jump?.toast || 'no offline message; seen: ' + jump?.all}`)
 
   // Nothing playable offline left: it waits (no stop, one message), then plays by itself when the network is back.
   const offline = await ev(`
