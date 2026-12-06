@@ -81,6 +81,9 @@ export function zsCover(url: string): Promise<string | null> {
   return hit
 }
 
+// Covers that do not exist (a file on this PC with no picture inside): asked once per session, not on every render.
+const missingCovers = new Set<string>()
+
 export function Cover({ src, size = 96, className = '', rounded = 'rounded-lg', yt = false }: { src?: string; size?: number; className?: string; rounded?: string; yt?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null)
   const [clean, setClean] = useState<{ from: string; to: string } | null>(null)
@@ -93,14 +96,14 @@ export function Cover({ src, size = 96, className = '', rounded = 'rounded-lg', 
   }, [yt, url])
   if (yt && url && clean?.from !== url) return <div className={`${className} ${rounded} flex-shrink-0 bg-zs-surface`} />
   const shown = yt && clean ? clean.to : url
-  if (!url || failed === url) {
+  if (!url || failed === url || missingCovers.has(url)) {
     return (
       <div className={`${className} ${rounded} flex items-center justify-center flex-shrink-0`} style={{ background: 'linear-gradient(135deg, rgba(42,91,240,0.35), #0b1020)' }}>
         <AudioLines className="w-1/3 h-1/3 text-white/40" />
       </div>
     )
   }
-  return <img src={shown} alt="" draggable={false} loading="lazy" decoding="async" onError={() => setFailed(url)} className={`${className} ${rounded} object-cover flex-shrink-0 bg-zs-surface`} />
+  return <img src={shown} alt="" draggable={false} loading="lazy" decoding="async" onError={() => { missingCovers.add(url); setFailed(url) }} className={`${className} ${rounded} object-cover flex-shrink-0 bg-zs-surface`} />
 }
 
 /** A picked image as a centred square JPEG data URL (playlist and file covers). null when it is not an image. */

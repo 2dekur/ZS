@@ -86,6 +86,9 @@ function graph(): AudioContext {
   // The sound card's own rate: forcing one (48 kHz) made a 44.1 kHz output convert twice. Now each source is
   // converted once at most, and not at all when it already matches (Opus 48 kHz on a 48 kHz card).
   const c = new AudioContext({ latencyHint: 'playback' })
+  // The audio service or the sound driver crashed: Chromium suspends the context and playback freezes for good.
+  // Zsound only ever suspends while paused, so a suspend during playback is resumed, which brings the service back.
+  c.onstatechange = () => { if (c.state === 'suspended' && !current().paused) void c.resume() }
   compLow = c.createBiquadFilter()
   compLow.type = 'lowshelf'
   compLow.frequency.value = 105

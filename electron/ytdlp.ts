@@ -98,11 +98,18 @@ async function updateEngine() {
     return r.arrayBuffer()
   })
   fs.writeFileSync(zip, Buffer.from(body))
-  await new Promise<void>((resolve, reject) => {
-    const ps = spawn('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -Force -LiteralPath '${zip}' -DestinationPath '${dest}'`], { windowsHide: true })
-    ps.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`unzip exit ${code}`))))
-  })
-  fs.rmSync(zip, { force: true })
+  // Windows' own PowerShell by full path (not whatever PATH finds first); a launch failure rejects instead of being
+  // an uncaught error with a promise that never settles. The zip goes either way.
+  const powershell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const ps = spawn(powershell, ['-NoProfile', '-Command', `Expand-Archive -Force -LiteralPath '${zip}' -DestinationPath '${dest}'`], { windowsHide: true })
+      ps.on('error', reject)
+      ps.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`unzip exit ${code}`))))
+    })
+  } finally {
+    fs.rmSync(zip, { force: true })
+  }
   const got = await run(path.join(dest, 'yt-dlp.exe'), ['--version'])
   if (got !== tag) throw new Error(`engine verify failed: ${got}`)
   writeState({ version: tag, checkedAt: Date.now() })

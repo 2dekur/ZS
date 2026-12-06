@@ -1,5 +1,6 @@
-Améliorations
-- Hors connexion, la musique continue : si le son suivant ne peut pas se charger, Zsound passe au prochain son de ta file ou de ta playlist qui se joue sans réseau (sons téléchargés et fichiers du PC). S'il n'y en a aucun, il attend le réseau et reprend tout seul
+Zsound passe en 0.1 : l'application est complète, la suite ce sont des améliorations et des correctifs.
 
-Sécurité
-- Zsound ne peut plus servir à lancer du code d'un autre programme sur ton PC : les modes de débogage d'Electron sont fermés dans l'application publiée
+Correctifs
+- Si le pilote son ou le service audio de Windows plante pendant la lecture, la musique repart toute seule au lieu de rester figée
+- La mise à jour automatique du moteur de secours ne peut plus bloquer ni laisser de fichier temporaire derrière elle
+- Les fichiers du PC sans pochette ne déclenchent plus d'erreurs à chaque affichage
