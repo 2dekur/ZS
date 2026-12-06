@@ -230,6 +230,14 @@ export async function radio(videoId: string, playlistId?: string): Promise<Track
   return items.map((c: any) => parsePanelItem(c.playlistPanelVideoRenderer)).filter(notNull).filter((t: Track) => t.id !== videoId)
 }
 
+/** A song's current details as YouTube Music gives them now (all its artists, featurings included). Same request as
+ *  radio() and lyrics(), cached: songs saved by older versions get their artists refreshed when they play. */
+export async function trackInfo(videoId: string): Promise<Track | null> {
+  const items = nextTabs(await watchNext(videoId))[0]?.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents ?? []
+  const v = items.map((c: any) => c.playlistPanelVideoRenderer).find((x: any) => x?.videoId === videoId)
+  return v ? parsePanelItem(v) : null
+}
+
 const lyricsCache = cached<string | null>(60 * 60_000)
 export function lyrics(videoId: string): Promise<string | null> {
   return lyricsCache(videoId, async () => {

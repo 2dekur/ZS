@@ -211,6 +211,8 @@ declare global {
       coverData: (url: string) => Promise<string | null>
       /** Can the internet be reached right now (3 s test). */
       online: () => Promise<boolean>
+      /** A song's current details from YouTube Music (all artists), to refresh saved copies. */
+      trackInfo: (id: string) => Promise<Track | null>
       /** Release smoke test only (ZSOUND_SMOKE=1): makes the engine's network fail. Rejects in a normal run. */
       testOffline: (on: boolean) => Promise<void>
       download: (tracks: Track[], q: Quality) => void

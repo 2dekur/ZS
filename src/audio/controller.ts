@@ -9,7 +9,7 @@ import {
   volumeAtom, mutedAtom, repeatAtom, nextAtom, prevAtom, appendContextAtom, pushRecentAtom, showToastAtom,
   contextAtom, upcomingAtom, likedAtom, recentAtom, skipsAtom, recordSkipAtom, navigateAtom,
   recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom, autoMixAtom, playlistsAtom, karaokeAtom, originalContextAtom,
-  userQueueAtom, jumpContextAtom,
+  userQueueAtom, jumpContextAtom, patchTrackAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
 import type { Track } from '../types'
@@ -189,6 +189,14 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
   if (fresh) {
     recovered = null
     store.set(pushRecentAtom, t)
+    // Songs saved by older versions can miss featured artists: take YouTube Music's current list, fix every copy.
+    if (!t.thumbnail.startsWith('zsa://')) {
+      void window.zsound.trackInfo(t.id).then((info) => {
+        if (!info || info.artist === t.artist) return
+        store.set(patchTrackAtom, { id: t.id, patch: { artist: info.artist, artistId: info.artistId, artistIds: info.artistIds } })
+        broadcast()
+      }).catch(() => {})
+    }
     // Song notification (Settings, off by default): only when Zsound is in the background.
     if (settings().trackToast && (document.hidden || !document.hasFocus())) {
       new Notification(t.title, { body: t.artist, icon: t.thumbnail.startsWith('zsa:') ? undefined : t.thumbnail, silent: true })

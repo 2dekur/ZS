@@ -60,6 +60,10 @@ try {
   }
   await send('Runtime.enable')
 
+  // The first page load must be done before anything is put in the page (a load wipes it).
+  const ready = await ev(`for (let i = 0; i < 200; i++) { if (document.querySelector('main h1')) return true; await new Promise((r) => setTimeout(r, 50)) } return false`)
+  check('starts and shows Home', ready, ready ? `${Math.round(performance.now() - t0)} ms` : '')
+
   // Helpers inside the page: find buttons by label (French or English), read the player.
   await ev(`
     window.__s = {
@@ -72,8 +76,6 @@ try {
     HTMLMediaElement.prototype.play = function () { window.__decks.add(this); return p.apply(this, arguments) }
   `)
 
-  const ready = await ev(`for (let i = 0; i < 200; i++) { if (document.querySelector('main h1')) return true; await __s.sleep(50) } return false`)
-  check('starts and shows Home', ready, ready ? `${Math.round(performance.now() - t0)} ms` : '')
 
   // 1. A stream plays and its time moves.
   const stream = await ev(`
@@ -145,7 +147,8 @@ try {
     await window.zsound.testOffline(true)
     // Every message from the cut on: one message per outage, it may already be the "waiting" one.
     const toasts = []
-    const watch = setInterval(() => { const t = document.querySelector('[role=status]')?.textContent; if (t && !toasts.includes(t)) toasts.push(t) }, 100)
+    const watch = new MutationObserver(() => { const t = document.querySelector('[role=status]')?.textContent; if (t && !toasts.includes(t)) toasts.push(t) })
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true })
     for (const r of rows.slice(2, 5)) await queue(r)
     document.querySelectorAll('aside .nav-item')[2].click(); await __s.sleep(500)
     ;[...document.querySelectorAll('main .card')].find((c) => /Sur ce PC|On this PC/.test(c.innerText))?.click(); await __s.sleep(800)
@@ -158,7 +161,7 @@ try {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, bubbles: true }))
       for (let i = 0; i < 30 && !/HiRes Tone/.test(title()); i++) { if (seen.at(-1) !== title()) seen.push(title()); await __s.sleep(100) }
     }
-    clearInterval(watch)
+    watch.disconnect()
     return { title: title(), toast: toasts.find((t) => /connexion|connection/i.test(t)) ?? '', seen: seen.join(' > '), all: toasts.join(' | ') }`)
   check('offline: goes on with a song on this PC', /HiRes Tone/.test(jump?.title ?? '') && jump?.toast, `${jump?.seen} > ${jump?.title} / ${jump?.toast || 'no offline message; seen: ' + jump?.all}`)
 

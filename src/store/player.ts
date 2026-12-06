@@ -126,6 +126,19 @@ export const upcomingAtom = atom((get) => {
 
 export const showToastAtom = atom(null, (_get, set, msg: string) => set(toastAtom, { msg, id: Date.now() }))
 
+/** A song's fresh artists, put everywhere it is saved: playing now, history, likes, playlists, queue and the list it
+ *  plays from (songs saved by older versions lacked featured artists). Only what holds the song is written. */
+export const patchTrackAtom = atom(null, (get, set, { id, patch }: { id: string; patch: Partial<Track> }) => {
+  const fix = (t: Track) => (t.id === id ? { ...t, ...patch } : t)
+  const has = (list: Track[]) => list.some((t) => t.id === id)
+  const cur = get(currentTrackAtom)
+  if (cur?.id === id) set(currentTrackAtom, fix(cur))
+  for (const a of [recentAtom, likedAtom, userQueueAtom]) if (has(get(a))) set(a, get(a).map(fix))
+  if (get(playlistsAtom).some((p) => has(p.tracks))) set(playlistsAtom, get(playlistsAtom).map((p) => (has(p.tracks) ? { ...p, tracks: p.tracks.map(fix) } : p)))
+  const c = get(contextAtom)
+  if (has(c.tracks)) set(contextAtom, { ...c, tracks: c.tracks.map(fix) })
+})
+
 function shuffled<T>(arr: T[]): T[] {
   const a = [...arr]
   for (let i = a.length - 1; i > 0; i--) {

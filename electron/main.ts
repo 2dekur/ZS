@@ -451,6 +451,7 @@ ipcMain.handle('discord:available', () => discordAvailable())
 
 ipcMain.handle('ytm:search', (_e, q) => ytm.search(str(q)))
 ipcMain.handle('ytm:suggestions', (_e, q) => ytm.suggestions(str(q)).catch(() => []))
+ipcMain.handle('ytm:trackInfo', (_e, id) => ytm.trackInfo(asId(id)).catch(() => null))
 ipcMain.handle('ytm:radio', (_e, id, playlistId) => ytm.radio(asId(id), /^[\w-]{2,80}$/.test(playlistId ?? '') ? playlistId : undefined))
 // ZS Lyrics: real lyrics, then saved ZS AI transcriptions; translation under each line.
 ipcMain.handle('lyrics:get', (_e, id, t) => zslyrics.getLyrics(asId(id), { title: str(t?.title), artist: str(t?.artist), duration: Number(t?.duration) || 0 }))
