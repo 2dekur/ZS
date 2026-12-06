@@ -1,6 +1,5 @@
-Correctifs
-- Coupure de réseau : la musique ne s'arrête plus net quand le son suivant n'a pas pu être chargé. Zsound attend le réseau (un seul message) et reprend tout seul dès qu'il revient, sans clic
-- Le son en cours et le suivant déjà préchargé continuent de jouer pendant la coupure, comme avant
+Améliorations
+- Hors connexion, la musique continue : si le son suivant ne peut pas se charger, Zsound passe au prochain son de ta file ou de ta playlist qui se joue sans réseau (sons téléchargés et fichiers du PC). S'il n'y en a aucun, il attend le réseau et reprend tout seul
 
-Fiabilité
-- Chaque version passe maintenant une batterie de tests automatiques sur l'app elle-même avant d'être publiée (lecture, paroles synchronisées, fichiers sans perte, coupure de réseau, toutes les pages). Si un seul test échoue, rien n'est publié
+Sécurité
+- Zsound ne peut plus servir à lancer du code d'un autre programme sur ton PC : les modes de débogage d'Electron sont fermés dans l'application publiée

@@ -211,6 +211,8 @@ declare global {
       coverData: (url: string) => Promise<string | null>
       /** Can the internet be reached right now (3 s test). */
       online: () => Promise<boolean>
+      /** Release smoke test only (ZSOUND_SMOKE=1): makes the engine's network fail. Rejects in a normal run. */
+      testOffline: (on: boolean) => Promise<void>
       download: (tracks: Track[], q: Quality) => void
       removeDownload: (id: string) => void
       downloads: () => Promise<{ track: Track; size: number; savedAt: number }[]>

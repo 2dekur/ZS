@@ -9,6 +9,7 @@ import {
   volumeAtom, mutedAtom, repeatAtom, nextAtom, prevAtom, appendContextAtom, pushRecentAtom, showToastAtom,
   contextAtom, upcomingAtom, likedAtom, recentAtom, skipsAtom, recordSkipAtom, navigateAtom,
   recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom, autoMixAtom, playlistsAtom, karaokeAtom, originalContextAtom,
+  userQueueAtom, jumpContextAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
 import type { Track } from '../types'
@@ -286,13 +287,32 @@ function onError() {
   const failed = loadedId
   void window.zsound.online().then((online) => {
     if (!store.get(isPlayingAtom) || loadedId !== failed) return
-    if (!online) return waitForNetwork(failed)
+    if (!online) return jumpToOffline() || waitForNetwork(failed)
     skipUnplayable(failed)
   })
 }
 
-// No network: keep wanting to play (spinner), say it once, try again every 5 s and as soon as Windows reports the
-// network back. Skipping instead would run through the whole queue in a second and stop.
+// No network: go on with the next song that plays without it (downloaded, or a file on this PC). From your queue it
+// moves to the front and the rest stays queued; from the album or playlist it is a plain skip. false: none there.
+function jumpToOffline(): boolean {
+  const downloads = store.get(downloadsAtom)
+  const playable = (t: Track) => t.thumbnail.startsWith('zsa://cover/') || downloads[t.id]?.status === 'done'
+  const queue = store.get(userQueueAtom)
+  const qi = queue.findIndex(playable)
+  const ctx = store.get(contextAtom)
+  const ci = ctx.tracks.findIndex((t, i) => i > ctx.index && playable(t))
+  if (qi < 0 && ci < 0) return false
+  if (!netSaid) store.set(showToastAtom, tr('toast.offlineJump'))
+  netSaid = true
+  if (qi >= 0) {
+    store.set(userQueueAtom, [queue[qi], ...queue.filter((_, i) => i !== qi)])
+    store.set(nextAtom)
+  } else store.set(jumpContextAtom, ci)
+  return true
+}
+
+// No network and nothing playable offline: keep wanting to play (spinner), say it once, try again every 5 s and as
+// soon as Windows reports the network back. Skipping instead would run through the whole queue in a second and stop.
 let netRetry: ReturnType<typeof setTimeout> | undefined
 let netSaid = false
 function waitForNetwork(failed: string) {

@@ -31,8 +31,8 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const t0 = performance.now()
-// --inspect: the main process too, to cut the engine's network in check 5.
-const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, `--inspect=${port + 1}`], { stdio: 'ignore' })
+// ZSOUND_SMOKE=1 turns on the app's test-only network switch (check 5); --inspect is closed by the fuses.
+const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`], { stdio: 'ignore', env: { ...process.env, ZSOUND_SMOKE: '1' } })
 let ws
 try {
   let page
@@ -126,27 +126,56 @@ try {
     return seen`)
   check('no stale Lossless label after leaving the file', back?.length && !/Lossless/.test(back.at(-1)), back?.join(' > '))
 
-  // 5. Network cut: a song that cannot load waits (no stop, one message), then plays by itself when it comes back.
-  const insp = (await (await fetch(`http://127.0.0.1:${port + 1}/json`)).json())[0]
-  const mws = new WebSocket(insp.webSocketDebuggerUrl)
-  await new Promise((r) => (mws.onopen = r))
-  const mainEval = (js) => new Promise((r) => { mws.onmessage = (m) => r(JSON.parse(m.data)); mws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(() => { const electron = process.mainModule.require('electron'); ${js} })()` } })) })
-  await mainEval(`const nf = electron.net.fetch.bind(electron.net); electron.net.fetch = (...a) => globalThis.__offline ? Promise.reject(new TypeError('offline (smoke)')) : nf(...a); const gf = globalThis.fetch; globalThis.fetch = (...a) => globalThis.__offline ? Promise.reject(new TypeError('offline (smoke)')) : gf(...a)`)
-  await mainEval('globalThis.__offline = true')
+  // 5. Network cut. With a file on this PC queued behind two streams: the stream that cannot load gives way to it.
+  const jump = await ev(`
+    const queue = async (row) => {
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 500, clientY: 300 })); await __s.sleep(300)
+      ;[...document.querySelectorAll('[role=menu] button')].find((b) => /file d|queue/i.test(b.textContent) && !/suivant|next/i.test(b.textContent))?.click(); await __s.sleep(200)
+    }
+    const title = () => document.querySelector('.player-bar')?.innerText.split(String.fromCharCode(10))[0] ?? ''
+    document.querySelectorAll('aside .nav-item')[1].click(); await __s.sleep(300)
+    const input = document.querySelector('main input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Ninho')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    // Wait for the new results: the previous search's rows stay on screen until they arrive.
+    for (let i = 0; i < 80 && !/Ninho/i.test(document.querySelector('main .track-row')?.innerText ?? ''); i++) await __s.sleep(100)
+    const rows = [...document.querySelectorAll('main .track-row')]
+    rows[0].click(); await __s.sleep(3000)
+    // Offline before queuing: queued songs are preloaded on the spot, so they could not need the jump.
+    await window.zsound.testOffline(true)
+    // Every message from the cut on: one message per outage, it may already be the "waiting" one.
+    const toasts = []
+    const watch = setInterval(() => { const t = document.querySelector('[role=status]')?.textContent; if (t && !toasts.includes(t)) toasts.push(t) }, 100)
+    for (const r of rows.slice(2, 5)) await queue(r)
+    document.querySelectorAll('aside .nav-item')[2].click(); await __s.sleep(500)
+    ;[...document.querySelectorAll('main .card')].find((c) => /Sur ce PC|On this PC/.test(c.innerText))?.click(); await __s.sleep(800)
+    await queue([...document.querySelectorAll('main .track-row')].find((r) => /HiRes Tone/.test(r.innerText)))
+    // Skip until the file plays; streams already preloaded may play first. The jump message proves the jump did it.
+    const seen = [title()]
+    // Shortcuts are ignored while typing: leave the search box first.
+    ;(document.activeElement)?.blur?.()
+    for (let skip = 0; skip < 4 && !/HiRes Tone/.test(title()); skip++) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, bubbles: true }))
+      for (let i = 0; i < 30 && !/HiRes Tone/.test(title()); i++) { if (seen.at(-1) !== title()) seen.push(title()); await __s.sleep(100) }
+    }
+    clearInterval(watch)
+    return { title: title(), toast: toasts.find((t) => /connexion|connection/i.test(t)) ?? '', seen: seen.join(' > ') }`)
+  check('offline: goes on with a song on this PC', /HiRes Tone/.test(jump?.title ?? '') && jump?.toast, `${jump?.seen} > ${jump?.title} / ${jump?.toast || 'no offline message'}`)
+
+  // Nothing playable offline left: it waits (no stop, one message), then plays by itself when the network is back.
   const offline = await ev(`
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, bubbles: true }))
     await __s.sleep(300)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, bubbles: true }))
     let toast = ''
-    for (let i = 0; i < 60; i++) { toast ||= document.querySelector('[role=status]')?.textContent ?? ''; await __s.sleep(100) }
+    for (let i = 0; i < 60; i++) { const t = document.querySelector('[role=status]')?.textContent ?? ''; if (/connexion|connection/i.test(t)) toast = t; await __s.sleep(100) }
     return { toast, waiting: !!__s.btn(/^Pause$/) }`)
   check('offline: waits instead of stopping', offline?.waiting && /connexion|connection/i.test(offline.toast), offline?.toast)
-  await mainEval('globalThis.__offline = false')
+  await ev('await window.zsound.testOffline(false)')
   const resumed = await ev(`
     for (let i = 0; i < 150; i++) { const el = [...window.__decks].find((d) => !d.paused && d.currentTime > 0.5); if (el) return true; await __s.sleep(100) }
     return false`)
   check('network back: plays again by itself', resumed)
-  mws.close()
 
   // 6. Every page opens without the "this page ran into a problem" screen.
   const pages = await ev(`

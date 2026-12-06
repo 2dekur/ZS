@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('zsound', {
   copyImage: (dataUrl: string) => ipcRenderer.invoke('share:image', dataUrl),
   coverData: (url: string) => ipcRenderer.invoke('cover:data', url),
   online: () => ipcRenderer.invoke('net:online'),
+  testOffline: (on: boolean) => ipcRenderer.invoke('test:offline', on),
   download: (tracks: object[], q: string) => ipcRenderer.send('offline:download', tracks, q),
   removeDownload: (id: string) => ipcRenderer.send('offline:remove', id),
   downloads: () => ipcRenderer.invoke('offline:list'),

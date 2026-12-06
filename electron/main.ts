@@ -270,6 +270,18 @@ function setupUpdater(autoUpdater: Updater) {
   })
 }
 
+// Release smoke test only (ZSOUND_SMOKE=1, set by scripts/smoke.mjs): a switch that makes the engine's network fail,
+// to check that playback waits and comes back. It can do nothing else; without the variable it does not exist.
+if (process.env.ZSOUND_SMOKE === '1') {
+  let offline = false
+  const cut = () => Promise.reject(new TypeError('net::ERR_INTERNET_DISCONNECTED (smoke test)'))
+  const netFetch = net.fetch.bind(net)
+  net.fetch = ((...a: Parameters<typeof net.fetch>) => (offline ? cut() : netFetch(...a))) as typeof net.fetch
+  const nodeFetch = globalThis.fetch
+  globalThis.fetch = ((...a: Parameters<typeof fetch>) => (offline ? cut() : nodeFetch(...a))) as typeof fetch
+  ipcMain.handle('test:offline', (_e, on) => { offline = on === true })
+}
+
 initState(app.getPath('userData'))
 
 app.whenReady().then(() => {
