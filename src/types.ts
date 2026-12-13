@@ -181,6 +181,8 @@ declare global {
       home: () => Promise<Shelf[]>
       searchAll: (q: string) => Promise<SearchAll>
       moods: () => Promise<{ title: string; items: Mood[] }[]>
+      /** The picture of a mood or genre tile (its first playlist's cover). */
+      moodCover: (params: string) => Promise<string | null>
       mood: (params: string) => Promise<Shelf[]>
       searchKind: (q: string, kind: SearchKind) => Promise<Collection[]>
       toggleFullscreen: (on?: boolean) => void

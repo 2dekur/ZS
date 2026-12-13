@@ -464,6 +464,8 @@ ipcMain.handle('ytm:home', () => ytm.home())
 ipcMain.handle('ytm:searchAll', (_e, q) => ytm.searchAll(str(q)))
 ipcMain.handle('ytm:searchKind', (_e, q, kind) => ytm.searchKind(str(q), kind))
 ipcMain.handle('ytm:moods', () => ytm.moods())
+// A mood or genre tile's picture: the cover of its first playlist (the same request opening the tile makes, cached).
+ipcMain.handle('ytm:moodCover', (_e, params) => ytm.mood(str(params, 300)).then((s) => s.flatMap((x) => [...x.collections, ...x.tracks]).map((x) => x.thumbnail).find(Boolean) ?? null).catch(() => null))
 ipcMain.handle('ytm:mood', (_e, params) => ytm.mood(str(params, 200)))
 ipcMain.on('window:show', showMain)
 ipcMain.on('window:fullscreen', (e, on) => {

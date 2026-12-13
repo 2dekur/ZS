@@ -1,2 +1,6 @@
+Améliorations
+- Recherche : les humeurs et les genres ont maintenant de vraies images au lieu d'aplats de couleur. Elles se chargent au fil de l'écran et sont gardées une semaine ; ouvrir une case est instantané, sa page est déjà prête
+- Lecteur : un bord plus sobre, sans reflet lumineux autour de la barre
+
 Correctifs
-- Les featurings s'affichent aussi sur les sons déjà enregistrés (historique, likes, playlists, file d'attente) : à la lecture, Zsound reprend la liste complète des artistes et corrige le son partout. « Flash Gordon » montre bien Leto et OG Plugging
+- Le champ de recherche n'affiche plus de contour bleu rectangulaire quand on clique dedans

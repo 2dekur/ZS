@@ -1,5 +1,5 @@
 // Moods & genres, listening history and new releases of the artists you follow.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { History, Bell } from 'lucide-react'
 import { playsAtom, followedAtom, navigateAtom, playMixAtom } from '../store/player'
@@ -7,14 +7,71 @@ import { toTrack, DAY } from '../audio/insights'
 import { fetchReleases, type Release } from '../audio/releases'
 import { TrackCard, CollectionCard, Row } from './Cards'
 import TrackList from './TrackList'
-import { Cover, Skeleton } from './ui'
+import { Cover, Skeleton, sized } from './ui'
 import { useT, langAtom } from '../i18n'
 import type { Mood, Shelf, Track } from '../types'
 
 // --- moods & genres ---
 let moodsCache: { lang: string; groups: { title: string; items: Mood[] }[] } | null = null
 
-/** Colored tiles (search page, empty query). Falls back to `fallback` while offline. */
+// Tile pictures (first playlist of each mood), kept 7 days: an open search page costs no request the next time.
+const COVER_KEY = 'zs.moodCovers'
+const WEEK = 7 * 86_400_000
+let covers: Record<string, { url: string; at: number }> = {}
+try { covers = JSON.parse(localStorage.getItem(COVER_KEY) ?? '{}') } catch { /* fresh */ }
+const fresh = (p: string) => (covers[p] && Date.now() - covers[p].at < WEEK ? covers[p].url : undefined)
+// At most 4 tiles fetch at once, the ones on screen first.
+let running = 0
+const waiting: (() => void)[] = []
+function fetchCover(params: string): Promise<string | null> {
+  return new Promise<void>((go) => (running < 4 ? go() : waiting.push(go))).then(async () => {
+    running++
+    try {
+      const url = await window.zsound.moodCover(params)
+      if (url) {
+        covers[params] = { url, at: Date.now() }
+        try { localStorage.setItem(COVER_KEY, JSON.stringify(covers)) } catch { /* full: kept for this session */ }
+      }
+      return url
+    } finally {
+      running--
+      waiting.shift()?.()
+    }
+  })
+}
+
+function MoodTile({ m, onOpen }: { m: Mood; onOpen: () => void }) {
+  const [url, setUrl] = useState(() => fresh(m.params))
+  const ref = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (url || !ref.current) return
+    let live = true
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return
+      io.disconnect()
+      void fetchCover(m.params).then((u) => { if (live && u) setUrl(u) })
+    }, { rootMargin: '200px' })
+    io.observe(ref.current)
+    return () => { live = false; io.disconnect() }
+  }, [m.params, url])
+  return (
+    <button
+      ref={ref}
+      type="button"
+      onClick={onOpen}
+      className="lift group relative h-24 rounded-2xl p-4 text-left text-lg font-semibold text-white overflow-hidden"
+      style={{ background: `linear-gradient(135deg, ${m.color}55, #0a0f1f)` }}
+    >
+      {/* Playlist covers carry their own big title: a light blur and a darker left side keep the photo and let ours
+          read first. */}
+      {url && <img src={sized(url, 480)} alt="" draggable={false} decoding="async" className="absolute inset-0 w-full h-full object-cover scale-110 blur-[3px] brightness-[0.85] fade-in" />}
+      <span className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-black/10" />
+      <span className="absolute left-4 bottom-3 right-4 truncate drop-shadow">{m.title}</span>
+    </button>
+  )
+}
+
+/** Mood and genre tiles with their pictures (search page, empty query). Falls back to `fallback` while offline. */
 export function MoodGrid({ fallback }: { fallback: React.ReactNode }) {
   const lang = useAtomValue(langAtom)
   const [groups, setGroups] = useState(moodsCache?.lang === lang ? moodsCache.groups : null)
@@ -38,17 +95,7 @@ export function MoodGrid({ fallback }: { fallback: React.ReactNode }) {
         <section key={g.title}>
           <h2 className="text-xl font-semibold text-zs-text mb-3">{g.title}</h2>
           <div className="grid grid-cols-3 xl:grid-cols-4 gap-3">
-            {g.items.map((m) => (
-              <button
-                key={m.params}
-                type="button"
-                onClick={() => navigate({ kind: 'mood', params: m.params, title: m.title })}
-                className="lift relative h-24 rounded-2xl p-4 text-left text-lg font-semibold text-white border border-white/10 overflow-hidden"
-                style={{ background: `linear-gradient(135deg, ${m.color}cc, ${m.color}33 55%, #0a0f1f)` }}
-              >
-                <span className="relative drop-shadow">{m.title}</span>
-              </button>
-            ))}
+            {g.items.map((m) => <MoodTile key={m.params} m={m} onOpen={() => navigate({ kind: 'mood', params: m.params, title: m.title })} />)}
           </div>
         </section>
       ))}

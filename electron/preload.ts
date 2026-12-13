@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('zsound', {
   home: () => ipcRenderer.invoke('ytm:home'),
   searchAll: (q: string) => ipcRenderer.invoke('ytm:searchAll', q),
   moods: () => ipcRenderer.invoke('ytm:moods'),
+  moodCover: (params: string) => ipcRenderer.invoke('ytm:moodCover', params),
   mood: (params: string) => ipcRenderer.invoke('ytm:mood', params),
   searchKind: (q: string, kind: string) => ipcRenderer.invoke('ytm:searchKind', q, kind),
   toggleFullscreen: (on?: boolean) => ipcRenderer.send('window:fullscreen', on),
