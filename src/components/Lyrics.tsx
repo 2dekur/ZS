@@ -132,19 +132,27 @@ function SyncedLines({ lines, tr, big, scale, shift, onShare }: { lines: LyricLi
   // The sung line stays at a third of the height, one smooth move per line. The scroller is found by what scrolls,
   // not by position in the tree (a wrapper once made the lyrics stop following). Reading back pauses it 3 s.
   const userUntil = useRef(0)
-  useEffect(() => {
+  const scroller = useRef<HTMLElement | null>(null)
+  const pause = useRef(() => { userUntil.current = performance.now() + 3000 })
+  // Looked for on each new line until found: on the first render the pane may not scroll yet (found once, it could be
+  // missed for good and the lyrics stopped following).
+  const findPane = () => {
+    if (scroller.current?.isConnected) return scroller.current
     let el = box.current?.parentElement ?? null
     while (el && !(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement
-    if (!el) return
-    const pause = () => { userUntil.current = performance.now() + 3000 }
-    el.addEventListener('wheel', pause, { passive: true })
-    el.addEventListener('touchmove', pause, { passive: true })
-    scroller.current = el
-    return () => { el!.removeEventListener('wheel', pause); el!.removeEventListener('touchmove', pause) }
-  }, [lines])
-  const scroller = useRef<HTMLElement | null>(null)
+    if (el) {
+      el.addEventListener('wheel', pause.current, { passive: true })
+      el.addEventListener('touchmove', pause.current, { passive: true })
+      scroller.current = el
+    }
+    return el
+  }
+  useEffect(() => () => {
+    scroller.current?.removeEventListener('wheel', pause.current)
+    scroller.current?.removeEventListener('touchmove', pause.current)
+  }, [])
   useEffect(() => {
-    const pane = scroller.current
+    const pane = findPane()
     const line = box.current?.querySelector<HTMLElement>(`[data-line="${Math.max(0, active)}"]`)
     if (!pane || !line || performance.now() < userUntil.current) return
     const top = line.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop
