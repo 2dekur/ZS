@@ -59,7 +59,8 @@ export type LyricsSource = 'lrclib' | 'youtube' | 'genius' | 'zsai'
 /** lang: language of the lyrics (plain ones) or the one ZS AI used. ai: how ZS AI made the synced lines. */
 export interface LyricsResult { synced: LyricLine[] | null; plain: string | null; source: LyricsSource | null; lang?: string | null; ai?: 'aligned' | 'written' }
 
-export type Quality = 'low' | 'normal' | 'high' | 'zs'
+/** 'auto': picked per song from the connection speed (resolved by the main process, never the tier of a stream). */
+export type Quality = 'auto' | 'low' | 'normal' | 'high' | 'zs'
 export type RepeatMode = 'off' | 'all' | 'one'
 export type AlgoMode = 'style' | 'balanced' | 'discover'
 

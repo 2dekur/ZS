@@ -2,6 +2,14 @@ import type { AudioFormat, Resolved } from './zsengine'
 
 export type Quality = 'low' | 'normal' | 'high' | 'zs'
 
+/** Auto: the tier a song gets from the measured download speed (kbit/s), with room for the next song preloading at
+ *  the same time. Unknown speed (first song): the best, which also measures the link. */
+export function autoTier(kbps: number | null): Quality {
+  if (kbps === null || kbps >= 800) return 'zs'
+  if (kbps >= 300) return 'normal'
+  return 'low'
+}
+
 export interface StreamMeta {
   quality: Quality // effective tier actually played
   codec: string

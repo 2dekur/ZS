@@ -18,7 +18,7 @@ export const EQ_PRESETS = {
   electronic: [5, 3, -1, 2, 4],
 }
 export const DEFAULT_SETTINGS: Settings = {
-  quality: 'zs', normalize: true, eqEnabled: false, eq: [0, 0, 0, 0, 0], autoplay: true, zsLoudness: true,
+  quality: 'auto', normalize: true, eqEnabled: false, eq: [0, 0, 0, 0, 0], autoplay: true, zsLoudness: true,
   algoMode: 'balanced', crossfade: 0, closeToTray: true, dynamicColor: true, discord: false,
 }
 

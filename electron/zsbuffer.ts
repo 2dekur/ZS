@@ -47,7 +47,17 @@ function evict() {
   }
 }
 
+// Download speed of the last few songs (kbit/s), for the Auto quality. Small fetches say nothing about the link.
+const speeds: number[] = []
+export function speedKbps(): number | null {
+  if (!speeds.length) return null
+  const s = [...speeds].sort((a, b) => a - b)
+  return s[s.length >> 1]
+}
+
 async function run(e: Entry) {
+  const t0 = Date.now()
+  const b0 = e.received
   try {
     while (e.received < Math.min(e.limit, e.size)) {
       const end = Math.min(e.limit, e.size) - 1
@@ -63,6 +73,11 @@ async function run(e: Entry) {
         e.received += n
         notify(e)
       }
+    }
+    const bytes = e.received - b0
+    if (bytes >= 256 * 1024) {
+      speeds.push((bytes * 8) / Math.max(1, Date.now() - t0)) // bits per ms = kbit/s
+      if (speeds.length > 5) speeds.shift()
     }
   } catch (err) {
     e.error = err as Error

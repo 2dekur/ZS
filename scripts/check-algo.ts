@@ -222,6 +222,16 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   assert.deepEqual(bylineArtists([plain('Some text')]).names, [], 'no artist link: caller falls back')
 }
 
+{
+  // Auto quality: the best on a fast link (and before any measure), lighter tiers as the link slows down.
+  const { autoTier } = await import('../electron/zsquality.ts')
+  assert.equal(autoTier(null), 'zs')
+  assert.equal(autoTier(20000), 'zs')
+  assert.equal(autoTier(800), 'zs')
+  assert.equal(autoTier(500), 'normal')
+  assert.equal(autoTier(120), 'low')
+}
+
 // Insights: stats + smart playlists from the play log.
 const { summarize, onRepeat, forgottenFavorites, discoverySeeds, isoWeek, DAY } = await import('../src/audio/insights.ts')
 const now = Date.UTC(2026, 10, 26, 20)

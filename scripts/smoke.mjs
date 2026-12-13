@@ -53,15 +53,20 @@ try {
     if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push(d.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 200))
   }
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })) })
-  const ev = async (expr) => {
-    const r = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true })
+  // Every step has a time limit: a step that never answers fails the run instead of hanging it forever.
+  const ev = async (expr, limitMs = 90_000) => {
+    const r = await Promise.race([
+      send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true }),
+      new Promise((_, no) => setTimeout(() => no(new Error(`a step took more than ${limitMs / 1000} s`)), limitMs)),
+    ])
     if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? 'eval failed')
     return r.result?.result?.value
   }
   await send('Runtime.enable')
 
   // The first page load must be done before anything is put in the page (a load wipes it).
-  const ready = await ev(`for (let i = 0; i < 200; i++) { if (document.querySelector('main h1')) return true; await new Promise((r) => setTimeout(r, 50)) } return false`)
+  // 30 s: the first start right after a build is slow (Windows scans the new exe), later ones take ~1 s.
+  const ready = await ev(`for (let i = 0; i < 600; i++) { if (document.querySelector('main h1')) return true; await new Promise((r) => setTimeout(r, 50)) } return false`)
   check('starts and shows Home', ready, ready ? `${Math.round(performance.now() - t0)} ms` : '')
 
   // Helpers inside the page: find buttons by label (French or English), read the player.

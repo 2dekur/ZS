@@ -342,7 +342,11 @@ export default function SettingsView() {
       </Section>
 
       <Section title={t('set.quality')} desc={t('set.qualityDesc')}>
-        <div className="grid grid-cols-2 gap-3">
+        {/* Auto is an on/off switch above the tiers: on, Zsound picks per song; a tier clicked turns it off. */}
+        <Line label={t('q.auto')} desc={t('q.auto.spec')}>
+          <Toggle label={t('q.auto')} on={s.quality === 'auto'} onChange={(v) => patch({ quality: v ? 'auto' : 'zs' })} />
+        </Line>
+        <div className="grid grid-cols-2 gap-3 mt-3">
           {QUALITIES.map((id) => {
             const on = s.quality === id
             const zs = id === 'zs'
@@ -359,7 +363,6 @@ export default function SettingsView() {
                   {zs && <Sparkles className="w-4 h-4" />}{t(`q.${id}` as Key)}
                 </div>
                 <div className="text-xs text-zs-muted mt-1 leading-relaxed">{t(`q.${id}.spec` as Key)}</div>
-                {zs && <div className="text-xs text-zs-muted leading-relaxed">{t('q.zsPlus')}</div>}
               </button>
             )
           })}
@@ -369,7 +372,7 @@ export default function SettingsView() {
           <span className="text-zs-accent-light font-medium">
             {!meta ? t('set.nothing') : meta.engine === 'local'
               ? `${meta.lossless ? `${t(isHiRes(meta) ? 'q.hires' : 'q.lossless')} · ` : ''}${fileSpec(meta)} · ${t('loc.title')}`
-              : `${t(`q.${meta.quality}` as Key)} · ${meta.codec} ${meta.kbps} kbps${meta.sampleRate ? ` · ${meta.sampleRate / 1000} kHz` : ''} · ${meta.engine === 'zs' ? 'ZS Engine' : 'fallback'}`}
+              : `${t(`q.${meta.quality}` as Key)}${s.quality === 'auto' ? ' (Auto)' : ''} · ${meta.codec} ${meta.kbps} kbps${meta.sampleRate ? ` · ${meta.sampleRate / 1000} kHz` : ''} · ${meta.engine === 'zs' ? 'ZS Engine' : 'fallback'}`}
           </span>
         </p>
       </Section>

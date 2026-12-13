@@ -1,6 +1,6 @@
-Améliorations
-- Recherche : les humeurs et les genres ont maintenant de vraies images au lieu d'aplats de couleur. Elles se chargent au fil de l'écran et sont gardées une semaine ; ouvrir une case est instantané, sa page est déjà prête
-- Lecteur : un bord plus sobre, sans reflet lumineux autour de la barre
+Nouveautés
+- Qualité audio Auto (un interrupteur dans Paramètres) : ZS Quality quand ta connexion suit, une qualité plus légère quand elle ralentit. Zsound mesure ta vraie connexion et choisit à chaque son, sans jamais changer en plein morceau. Activé par défaut pour les nouvelles installations
 
-Correctifs
-- Le champ de recherche n'affiche plus de contour bleu rectangulaire quand on clique dedans
+Améliorations
+- Lecture plus directe : les premiers sons de chaque liste (playlist, album, likes, historique) sont préparés à l'avance et démarrent tout de suite
+- Des descriptions de qualité plus courtes ; « En lecture » indique quand la qualité a été choisie par Auto

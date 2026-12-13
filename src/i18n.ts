@@ -112,8 +112,9 @@ const en = {
   'q.low.spec': 'Opus 50 kbit/s • 0.02 GB/hour',
   'q.normal.spec': 'Opus 70 kbit/s • 0.03 GB/hour',
   'q.high.spec': 'AAC 128 kbit/s • 0.06 GB/hour, treble cut around 16 kHz',
-  'q.zs.spec': 'The best stream available: Opus 130–160 kbit/s • full 20 kHz spectrum • whole track preloaded',
-  'q.zsPlus': 'Native 48 kHz · ZS Guard: loud peaks rounded, never crackling · loudness compensation · instant seek',
+  'q.zs.spec': 'Opus up to 160 kbit/s · 48 kHz · the best stream, no crackle',
+  'q.auto': 'Auto',
+  'q.auto.spec': 'ZS Quality when your connection keeps up, lighter when it slows down. Picked for each song.',
   'set.zsLoudness': 'ZS loudness compensation',
   'set.zsLoudnessDesc': 'At low volume your ears lose bass and treble. ZS Quality restores them based on your volume level. Nothing changes at 100%.',
 
@@ -501,8 +502,9 @@ const fr: Record<Key, string> = {
   'q.low.spec': 'Opus 50 kbit/s • 0,02 Go/heure',
   'q.normal.spec': 'Opus 70 kbit/s • 0,03 Go/heure',
   'q.high.spec': 'AAC 128 kbit/s • 0,06 Go/heure, aigus coupés vers 16 kHz',
-  'q.zs.spec': 'Le meilleur flux disponible : Opus 130 à 160 kbit/s • spectre complet 20 kHz • titre entier préchargé',
-  'q.zsPlus': '48 kHz natif · ZS Guard : les crêtes fortes arrondies, jamais de craquement · compensation de loudness · avance instantanée',
+  'q.zs.spec': 'Opus jusqu’à 160 kbit/s · 48 kHz · le meilleur flux, sans craquement',
+  'q.auto': 'Auto',
+  'q.auto.spec': 'ZS Quality quand ta connexion suit, plus léger quand elle ralentit. Choisi à chaque son.',
   'set.zsLoudness': 'Compensation de loudness ZS',
   'set.zsLoudnessDesc': 'À faible volume, l’oreille perd les basses et les aigus. ZS Quality les restitue selon ton niveau de volume. Rien ne change à 100 %.',
 

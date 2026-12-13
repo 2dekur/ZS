@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { Heart, Ellipsis, Play, AudioLines, CircleArrowDown } from 'lucide-react'
 import {
@@ -24,6 +25,9 @@ interface Props {
 export default function TrackList({ tracks, contextName = '', onPlay, playlistId, showAlbum = true, onReorder, indexOf }: Props) {
   const group = playlistId ? `pl:${playlistId}` : 'list'
   const { over, props: dropProps } = useReorder(group, onReorder)
+  // The first songs of a list are the likely next click: get them ready so they start at once (hover covers the rest).
+  const firstIds = tracks.slice(0, 3).map((t) => t.id).join(',')
+  useEffect(() => { for (const id of firstIds.split(',').filter(Boolean)) window.zsound.prefetch(id) }, [firstIds])
   const playContext = useSetAtom(playContextAtom)
   const current = useAtomValue(currentTrackAtom)
   const isPlaying = useAtomValue(isPlayingAtom)

@@ -3,7 +3,7 @@ import path from 'path'
 import fs from 'fs'
 import * as ytm from './ytmusic'
 import { resolve, initEngine } from './zsengine'
-import { pick, describe, type Quality } from './zsquality'
+import { pick, describe, autoTier, type Quality } from './zsquality'
 import * as zsbuf from './zsbuffer'
 import { initState, getItem, setItem, flushState, savedSettings } from './state'
 import { importLink } from './importer'
@@ -176,7 +176,20 @@ function sendCommand(cmd: string) {
 }
 
 const QUALITIES: Quality[] = ['low', 'normal', 'high', 'zs']
-const asQuality = (q: unknown): Quality => (QUALITIES.includes(q as Quality) ? (q as Quality) : 'zs')
+// Auto (Settings): one tier per song, picked from the measured download speed when the song starts and never changed
+// mid-song (another stream would break playback). Without a song (downloads), Auto is the best.
+const autoTiers = new Map<string, Quality>()
+const asQuality = (q: unknown, id?: string): Quality => {
+  if (q !== 'auto') return QUALITIES.includes(q as Quality) ? (q as Quality) : 'zs'
+  if (!id) return 'zs'
+  let tier = autoTiers.get(id)
+  if (!tier) {
+    tier = autoTier(zsbuf.speedKbps())
+    autoTiers.set(id, tier)
+    if (autoTiers.size > 300) autoTiers.delete(autoTiers.keys().next().value!)
+  }
+  return tier
+}
 const asId = (id: unknown): string => {
   if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) throw new Error('bad video id')
   return id
@@ -200,7 +213,7 @@ async function handleAudio(req: Request): Promise<Response> {
   // Music on this PC: covers from the file tags (zsa://cover/<id>), audio straight from disk.
   if (u.hostname === 'cover') return local.cover(id)
   if (local.has(id)) return local.serve(id, req.headers.get('range'))
-  const q = asQuality(u.searchParams.get('q'))
+  const q = asQuality(u.searchParams.get('q'), id)
   lastQuality = q
   if (offline.has(id)) return offline.serve(id, req.headers.get('range'))
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -542,7 +555,7 @@ ipcMain.handle('stream:stats', () => zsbuf.stats())
 ipcMain.handle('stream:info', async (_e, id, q) => {
   if (local.has(asId(id))) return local.meta(id)
   if (offline.has(asId(id))) return offline.meta(id)
-  const quality = asQuality(q)
+  const quality = asQuality(q, asId(id))
   const r = await resolve(asId(id))
   const f = r && pick(r, quality)
   return r && f ? describe(r, f, quality) : null
