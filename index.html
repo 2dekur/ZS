@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Zsound">
+  <meta name="theme-color" content="#060b19">
+  <meta name="format-detection" content="telephone=no">
+  <title>Zsound</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icon-512.png">
+  <link rel="icon" type="image/png" href="/icon-512.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/player.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="bar">
+      <span class="wordmark">Zsound</span>
+      <button class="icon-btn" id="open-settings" aria-label="Réglages">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+      </button>
+    </div>
+    <form class="search" id="search-form" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="Titres, artistes…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    </form>
+  </header>
+
+  <main id="main">
+    <p class="hint" id="hint">Cherche un titre ou un artiste pour commencer.</p>
+    <ul class="tracks" id="results"></ul>
+  </main>
+
+  <div class="mini hidden" id="mini">
+    <button class="mini-open" id="mini-open" aria-label="Ouvrir le lecteur">
+      <img class="mini-cover" id="mini-cover" alt="">
+      <span class="mini-text"><b id="mini-title"></b><span id="mini-artist"></span></span>
+    </button>
+    <button class="icon-btn play-btn" id="mini-play" aria-label="Lecture"></button>
+    <button class="icon-btn" id="mini-next" aria-label="Suivant">
+      <svg viewBox="0 0 24 24" class="fill"><path d="M5 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.8l-10-6.5A1 1 0 0 0 5 5.5Z"/><rect x="17.5" y="5" width="2.5" height="14" rx="1.2"/></svg>
+    </button>
+    <i class="mini-progress" id="mini-progress"></i>
+  </div>
+
+  <section class="full" id="full" aria-hidden="true">
+    <div class="full-bg" id="full-bg"></div>
+    <div class="full-inner">
+      <div class="full-top">
+        <button class="icon-btn" id="close-full" aria-label="Fermer">
+          <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <span class="full-label">Lecture en cours</span>
+        <button class="icon-btn" id="toggle-lyrics" aria-label="Paroles">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg>
+        </button>
+      </div>
+      <div class="stage">
+        <img class="cover" id="full-cover" alt="">
+        <div class="lyrics" id="lyrics"></div>
+      </div>
+      <div class="meta">
+        <h1 id="full-title"></h1>
+        <p id="full-artist"></p>
+      </div>
+      <div class="seek">
+        <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position">
+        <div class="times"><span id="t-now">0:00</span><span id="t-left">0:00</span></div>
+      </div>
+      <div class="controls">
+        <button class="icon-btn big" id="prev" aria-label="Précédent">
+          <svg viewBox="0 0 24 24" class="fill"><path d="M19 5.5v13a1 1 0 0 1-1.5.9l-10-6.5a1 1 0 0 1 0-1.8l10-6.5a1 1 0 0 1 1.5.9Z"/><rect x="4" y="5" width="2.5" height="14" rx="1.2"/></svg>
+        </button>
+        <button class="play-big play-btn" id="play" aria-label="Lecture"></button>
+        <button class="icon-btn big" id="next" aria-label="Suivant">
+          <svg viewBox="0 0 24 24" class="fill"><path d="M5 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.8l-10-6.5A1 1 0 0 0 5 5.5Z"/><rect x="17.5" y="5" width="2.5" height="14" rx="1.2"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <div class="sheet-backdrop" id="settings-backdrop"></div>
+  <section class="sheet" id="settings" aria-hidden="true">
+    <i class="grabber"></i>
+    <h2>Réglages</h2>
+    <div class="group">
+      <p class="group-title">Qualité audio</p>
+      <label class="option"><input type="radio" name="quality" value="high"><span><b>Haute</b><small>AAC 128 kb/s</small></span></label>
+      <label class="option"><input type="radio" name="quality" value="low"><span><b>Économie de données</b><small>AAC 48 kb/s</small></span></label>
+    </div>
+    <p class="version" id="version"></p>
+  </section>
+
+  <div class="toast" id="toast" role="status"></div>
+  <audio id="audio-player" preload="auto"></audio>
+</body>
+</html>

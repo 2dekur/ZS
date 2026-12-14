@@ -1,0 +1,8 @@
+# Always revalidate the app shell (cheap 304s) so a new deploy shows up on the next launch.
+/*
+  Cache-Control: no-cache
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+/version.json
+  Cache-Control: no-store

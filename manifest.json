@@ -1,0 +1,15 @@
+{
+  "name": "Zsound",
+  "short_name": "Zsound",
+  "description": "Zsound, la musique en bleu.",
+  "lang": "fr",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "orientation": "portrait",
+  "background_color": "#060b19",
+  "theme_color": "#060b19",
+  "icons": [
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
