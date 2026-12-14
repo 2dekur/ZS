@@ -239,25 +239,26 @@ body:not(.playing) .eq i { animation-play-state: paused; transform: scaleY(0.35)
 .hero-title { transition: margin 0.3s var(--ease), opacity 0.2s; }
 .page.typing > .hero-title { margin-top: calc(-1 * (var(--safe-top) + 61px)); opacity: 0; pointer-events: none; }
 .field { position: relative; flex: 1; display: flex; align-items: center; }
-.field svg { position: absolute; z-index: 1; left: 13px; width: 19px; height: 19px; color: #dbe5ff; pointer-events: none; transition: color 0.2s; }
+.field svg { position: absolute; z-index: 1; left: 13px; width: 19px; height: 19px; color: #fff; pointer-events: none; transition: color 0.2s; }
 /* Liquid glass in Zsound blue: a tinted pane, a light top edge, a soft rim all round. */
 .field input {
   width: 100%; height: 46px; padding: 0 14px 0 41px;
   font: inherit; font-size: 16px; font-weight: 550; /* 16 px minimum: Safari zooms in on anything smaller */
   color: var(--text-strong); caret-color: var(--accent-light);
-  background: linear-gradient(180deg, rgba(74, 118, 255, 0.42), rgba(42, 91, 240, 0.26));
+  /* Solid Zsound blue (same as the buttons and chips), glass sheen on top. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 55%), var(--accent);
   -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
   border: 0; border-radius: 14px; outline: none;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.04), inset 0 0 0 1px rgba(143, 176, 255, 0.3), 0 6px 18px rgba(0, 0, 0, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.04), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.3);
   -webkit-appearance: none; appearance: none;
   user-select: text; -webkit-user-select: text;
   transition: background 0.25s, box-shadow 0.25s;
 }
-.field input::placeholder { color: rgba(225, 233, 255, 0.78); font-weight: 500; }
+.field input::placeholder { color: rgba(255, 255, 255, 0.85); font-weight: 500; }
 .field input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .page.typing .field input {
-  background: linear-gradient(180deg, rgba(74, 118, 255, 0.5), rgba(42, 91, 240, 0.32));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 0 0 1.5px rgba(143, 176, 255, 0.55), 0 6px 18px rgba(0, 0, 0, 0.25);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 55%), var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1.5px rgba(255, 255, 255, 0.45), 0 6px 18px rgba(0, 0, 0, 0.25);
 }
 .page.typing .field svg { color: #fff; }
 .cancel { display: none; color: var(--text-strong); font-weight: 600; font-size: 15px; }
