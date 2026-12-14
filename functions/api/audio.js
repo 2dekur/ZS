@@ -23,11 +23,12 @@ export async function onRequestGet({ request }) {
   if (url && !isGoogleVideo(url)) return new Response('bad url', { status: 400 })
 
   let res = url ? await upstream(url, range) : null
-  // Link missing, expired (~6 h) or bound to another Cloudflare exit IP: resolve again from the id.
-  // Exits vary between requests, and YouTube refuses some of them, so a few tries usually land on one that works.
-  for (let tries = 0; (!res || res.status === 403 || res.status === 410) && tries < 3; tries++) {
+  // Link missing, expired (~6 h) or bound to another Cloudflare exit IP: resolve again from the id, on this exit.
+  // If YouTube refuses this exit (no formats), stop at once: the phone retries, and its next request leaves elsewhere.
+  for (let tries = 0; (!res || res.status === 403 || res.status === 410) && tries < 2; tries++) {
     const f = await resolveStream(id, p.get('q') === 'low' ? 'low' : 'high').catch(() => null)
-    if (f) res = await upstream(f.url, range)
+    if (!f) break
+    res = await upstream(f.url, range)
   }
   if (!res) return new Response(`unplayable: ${lastResolveError}`, { status: 404 })
   if (!res.ok) return new Response(`upstream ${res.status}`, { status: 502 })
