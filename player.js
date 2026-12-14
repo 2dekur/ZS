@@ -185,8 +185,20 @@ audio.addEventListener('ended', () => {
   if (state.repeat === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); return }
   next()
 })
+let retried = null // the track already given its one retry
 audio.addEventListener('error', () => {
-  if (!current() || !audio.getAttribute('src')) return
+  const t = current()
+  if (!t || !audio.getAttribute('src')) return
+  // One fresh try from the id: the server's exit IP changes between requests, and the next one often works.
+  if (retried !== t) {
+    retried = t
+    const at = audio.currentTime
+    resolved.delete(key(t))
+    audio.src = `${fallbackSrc(t)}&retry=1`
+    if (at) audio.addEventListener('loadedmetadata', () => { audio.currentTime = at }, { once: true })
+    audio.play().catch(() => {})
+    return
+  }
   emit('error', 'Titre indisponible, passage au suivant.')
   setTimeout(next, 800)
 })

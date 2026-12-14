@@ -339,12 +339,22 @@ async function player(c, videoId, visitor) {
 // Itags in order of preference per quality: AAC first (every iPhone), Opus only if no AAC came back.
 const PREFS = { high: [140, 251, 250, 139, 249], low: [139, 249, 250, 140, 251] }
 
+// Why the last resolve failed (per client), so /api/stream can say it instead of a bare "unplayable".
+export let lastResolveError = ''
+
 export async function resolveStream(videoId, quality = 'high') {
-  let formats = await player(IOS_PRODUCER, videoId).catch(() => [])
-  if (!formats.length) {
-    const visitor = await ensureVisitor()
-    formats = await player(VISIONOS, videoId, visitor).catch(() => player(ANDROID_VR, videoId, visitor)).catch(() => [])
+  // Some Cloudflare exits get a refusal from one client and not another: try each, then each again with a visitor id.
+  const why = []
+  let formats = []
+  for (const withVisitor of [false, true]) {
+    const visitor = withVisitor ? await ensureVisitor() : undefined
+    for (const c of [IOS_PRODUCER, ANDROID_VR, VISIONOS]) {
+      formats = await player(c, videoId, visitor).catch((e) => (why.push(e.message), []))
+      if (formats.length) break
+    }
+    if (formats.length) break
   }
+  lastResolveError = formats.length ? '' : why.join('; ')
   for (const itag of PREFS[quality] ?? PREFS.high) {
     const f = formats.find((x) => x.itag === itag)
     if (f) return f

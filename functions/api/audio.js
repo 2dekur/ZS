@@ -1,4 +1,4 @@
-import { resolveStream, isGoogleVideo, VIDEO_ID } from '../_lib/yt.js'
+import { resolveStream, isGoogleVideo, VIDEO_ID, lastResolveError } from '../_lib/yt.js'
 
 const UA = {
   IOS_PRODUCER: 'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
@@ -23,13 +23,13 @@ export async function onRequestGet({ request }) {
   if (url && !isGoogleVideo(url)) return new Response('bad url', { status: 400 })
 
   let res = url ? await upstream(url, range) : null
-  // Link missing or expired (~6 h): resolve again from the id, once.
-  if (!res || res.status === 403 || res.status === 410) {
+  // Link missing, expired (~6 h) or bound to another Cloudflare exit IP: resolve again from the id.
+  // Exits vary between requests, and YouTube refuses some of them, so a few tries usually land on one that works.
+  for (let tries = 0; (!res || res.status === 403 || res.status === 410) && tries < 3; tries++) {
     const f = await resolveStream(id, p.get('q') === 'low' ? 'low' : 'high').catch(() => null)
-    if (!f) return new Response('unplayable', { status: 404 })
-    url = f.url
-    res = await upstream(url, range)
+    if (f) res = await upstream(f.url, range)
   }
+  if (!res) return new Response(`unplayable: ${lastResolveError}`, { status: 404 })
   if (!res.ok) return new Response(`upstream ${res.status}`, { status: 502 })
 
   const headers = new Headers({ 'Cache-Control': 'private, max-age=3600' })
