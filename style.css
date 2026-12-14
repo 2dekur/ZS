@@ -225,25 +225,41 @@ body:not(.playing) .eq i { animation-play-state: paused; transform: scaleY(0.35)
 .searchbar {
   position: sticky; top: 0; z-index: 4;
   display: flex; align-items: center; gap: 10px;
-  padding: 8px 16px 10px;
-  background: linear-gradient(var(--bg) 75%, transparent);
-  transition: padding 0.3s var(--ease);
+  /* Reaches up under the status bar (transparent there), so once stuck at the top it clears the Dynamic Island. */
+  padding: calc(var(--safe-top) + 8px) 16px 10px;
+  margin-top: calc(-1 * var(--safe-top));
+  transition: background 0.25s;
 }
-.page.typing .searchbar { padding-top: calc(var(--safe-top) + 8px); }
+/* No band of its own at the top: the page's blue shows through; glass only once results scroll under it. */
+.page.scrolled .searchbar, .page.typing .searchbar {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: 0 1px 0 var(--edge);
+}
 .hero-title { transition: margin 0.3s var(--ease), opacity 0.2s; }
 .page.typing > .hero-title { margin-top: calc(-1 * (var(--safe-top) + 61px)); opacity: 0; pointer-events: none; }
 .field { position: relative; flex: 1; display: flex; align-items: center; }
-.field svg { position: absolute; left: 12px; width: 19px; height: 19px; color: #3c4560; pointer-events: none; }
+.field svg { position: absolute; z-index: 1; left: 13px; width: 19px; height: 19px; color: #dbe5ff; pointer-events: none; transition: color 0.2s; }
+/* Liquid glass in Zsound blue: a tinted pane, a light top edge, a soft rim all round. */
 .field input {
-  width: 100%; height: 46px; padding: 0 14px 0 40px;
+  width: 100%; height: 46px; padding: 0 14px 0 41px;
   font: inherit; font-size: 16px; font-weight: 550; /* 16 px minimum: Safari zooms in on anything smaller */
-  color: #0b1020; caret-color: var(--accent);
-  background: #eef2fb; border: 0; border-radius: 10px; outline: none;
+  color: var(--text-strong); caret-color: var(--accent-light);
+  background: linear-gradient(180deg, rgba(74, 118, 255, 0.42), rgba(42, 91, 240, 0.26));
+  -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
+  border: 0; border-radius: 14px; outline: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.04), inset 0 0 0 1px rgba(143, 176, 255, 0.3), 0 6px 18px rgba(0, 0, 0, 0.25);
   -webkit-appearance: none; appearance: none;
   user-select: text; -webkit-user-select: text;
+  transition: background 0.25s, box-shadow 0.25s;
 }
-.field input::placeholder { color: #5b6480; font-weight: 500; }
-.page.typing .field input { background: #fff; }
+.field input::placeholder { color: rgba(225, 233, 255, 0.78); font-weight: 500; }
+.field input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.page.typing .field input {
+  background: linear-gradient(180deg, rgba(74, 118, 255, 0.5), rgba(42, 91, 240, 0.32));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 0 0 1.5px rgba(143, 176, 255, 0.55), 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+.page.typing .field svg { color: #fff; }
 .cancel { display: none; color: var(--text-strong); font-weight: 600; font-size: 15px; }
 .page.typing .cancel { display: block; }
 
@@ -254,8 +270,9 @@ body:not(.playing) .eq i { animation-play-state: paused; transform: scaleY(0.35)
   transition: transform 0.15s var(--ease);
 }
 .mood:active { transform: scale(0.96); }
-.mood img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.1); filter: blur(2px) brightness(0.8); animation: fade 0.4s; }
-.mood::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.15)); }
+.mood img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(1.1) brightness(0.9); animation: fade 0.4s; }
+/* The genre colour washes the left side, so the title reads on any picture; the right side stays sharp. */
+.mood::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 35%, #060b19) 18%, color-mix(in srgb, var(--c) 25%, rgba(6, 11, 25, 0.55)) 55%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1); border-radius: inherit; }
 .mood span { position: absolute; z-index: 1; left: 14px; right: 12px; bottom: 12px; font-size: 16.5px; font-weight: 750; color: #fff; letter-spacing: -0.02em; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.4); }
 @keyframes fade { from { opacity: 0; } }
 
