@@ -55,23 +55,51 @@ export function speedKbps(): number | null {
   return s[s.length >> 1]
 }
 
+// A connection can freeze or crawl mid-song without ever failing: the song then waits forever with a few seconds
+// buffered. Every CHECK_MS, fewer than MIN_BYTES received means it is cut and asked again from where it stopped.
+const CHECK_MS = 4000
+const MIN_BYTES = 192 * 1024 // ~380 kbit/s, more than twice what the best stream needs
+async function* fetchBytes(url: string, headers: Record<string, string>, strict: boolean) {
+  const ctl = new AbortController()
+  let got = 0
+  const check = setInterval(() => {
+    if (got === 0 || (strict && got < MIN_BYTES)) ctl.abort(new Error(got ? 'slow' : 'stalled'))
+    got = 0
+  }, CHECK_MS)
+  try {
+    const res = await net.fetch(url, { headers, signal: ctl.signal })
+    if (res.status !== 206 && res.status !== 200) throw new Error(`HTTP ${res.status}`)
+    const reader = res.body!.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return
+      got += value.byteLength
+      yield value
+    }
+  } finally {
+    clearInterval(check)
+    ctl.abort()
+  }
+}
+
 async function run(e: Entry) {
   const t0 = Date.now()
   const b0 = e.received
+  let retries = 0
   try {
     while (e.received < Math.min(e.limit, e.size)) {
       const end = Math.min(e.limit, e.size) - 1
       grow(e, end + 1)
-      const res = await net.fetch(e.url, { headers: { ...e.headers, Range: `bytes=${e.received}-${end}` } })
-      if (res.status !== 206 && res.status !== 200) throw new Error(`HTTP ${res.status}`)
-      const reader = res.body!.getReader()
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        const n = Math.min(value.byteLength, e.data.length - e.received)
-        Buffer.from(value.buffer, value.byteOffset, n).copy(e.data, e.received)
-        e.received += n
-        notify(e)
+      try {
+        // After 3 slow tries the link itself is slow: keep the connection instead of cutting it again.
+        for await (const value of fetchBytes(e.url, { ...e.headers, Range: `bytes=${e.received}-${end}` }, retries < 3)) {
+          const n = Math.min(value.byteLength, e.data.length - e.received)
+          Buffer.from(value.buffer, value.byteOffset, n).copy(e.data, e.received)
+          e.received += n
+          notify(e)
+        }
+      } catch (err) {
+        if (++retries > 5) throw err
       }
     }
     const bytes = e.received - b0
@@ -150,12 +178,7 @@ export function serve(key: string, f: AudioFormat, rangeHeader: string | null): 
           }
           if (e.error || (!e.task && e.received < e.size)) {
             // Download stopped early: finish this response straight from the network.
-            const res = await net.fetch(e.url, { headers: { ...e.headers, Range: `bytes=${pos}-${end}` } })
-            if (!res.ok) throw new Error(`HTTP ${res.status}`)
-            const reader = res.body!.getReader()
-            for (;;) {
-              const { done, value } = await reader.read()
-              if (done) break
+            for await (const value of fetchBytes(e.url, { ...e.headers, Range: `bytes=${pos}-${end}` }, false)) {
               ctrl.enqueue(value)
               pos += value.byteLength
             }
