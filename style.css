@@ -292,7 +292,7 @@ body:not(.playing) .eq i { animation-play-state: paused; transform: scaleY(0.35)
 .play-fab {
   display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
   background: var(--accent); color: #fff;
-  box-shadow: 0 10px 26px rgba(42, 91, 240, 0.45);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
   transition: transform 0.15s var(--ease);
 }
 .play-fab:active { transform: scale(0.92); }
@@ -369,7 +369,7 @@ body:not(.playing) .eq i { animation-play-state: paused; transform: scaleY(0.35)
 }
 .tabbar button:active { transform: scale(0.9); }
 .tabbar button svg { width: 25px; height: 25px; }
-.tabbar button span { font-size: 10.5px; font-weight: 600; letter-spacing: 0; }
+.tabbar button span { font-size: 11px; font-weight: 600; letter-spacing: 0; }
 .tabbar button.on { color: var(--text-strong); }
 .tabbar button.on svg { stroke-width: 2.2; }
 
