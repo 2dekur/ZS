@@ -48,6 +48,10 @@
       {
         "from": "build/icon-noel.png",
         "to": "icon-noel.png"
+      },
+      {
+        "from": "build/icon-noel.ico",
+        "to": "icon-noel.ico"
       }
     ],
     "directories": {

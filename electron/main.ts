@@ -395,7 +395,34 @@ ipcMain.on('window:close', (e) => BrowserWindow.fromWebContents(e.sender)?.close
 ipcMain.on('store:get', (e, key) => { e.returnValue = getItem(str(key, 100)) })
 ipcMain.on('store:set', (_e, key, value) => setItem(str(key, 100), typeof value === 'string' ? value : null))
 
+// The desktop and the taskbar show the icon of Zsound's shortcuts, not the window's: only those that open this
+// very program change, and they get the program's own icon back when the theme is off.
+// Never read a shortcut that isn't named Zsound: readShortcutLink takes the whole app down on some of them.
+function setShortcutIcons(on: boolean) {
+  if (!app.isPackaged || process.platform !== 'win32') return
+  const exe = process.execPath
+  const icon = on ? path.join(process.resourcesPath, 'icon-noel.ico') : exe
+  const roaming = app.getPath('appData')
+  for (const dir of [
+    app.getPath('desktop'),
+    path.join(roaming, 'Microsoft/Windows/Start Menu/Programs'),
+    path.join(roaming, 'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar'),
+  ]) {
+    let names: string[] = []
+    try { names = fs.readdirSync(dir).filter((n) => /^zsound.*\.lnk$/i.test(n)) } catch { /* no such folder */ }
+    for (const name of names) {
+      const file = path.join(dir, name)
+      try {
+        const link = shell.readShortcutLink(file)
+        if (link.target.toLowerCase() !== exe.toLowerCase() || (link.icon || exe).toLowerCase() === icon.toLowerCase()) continue
+        if (!shell.writeShortcutLink(file, 'update', { target: link.target, icon, iconIndex: 0 })) logError('shortcut icon', name)
+      } catch { /* a shortcut Windows can't read: not ours */ }
+    }
+  }
+}
+
 ipcMain.on('app:xmas', (_e, on) => {
+  setShortcutIcons(on === true) // at every start too: the season may have ended while Zsound was closed
   if (xmas === (on === true)) return
   xmas = on === true
   for (const w of BrowserWindow.getAllWindows()) w.setIcon(iconPath())

@@ -32,7 +32,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const t0 = performance.now()
 // ZSOUND_SMOKE=1 turns on the app's test-only network switch (check 5); --inspect is closed by the fuses.
-const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`], { stdio: 'ignore', env: { ...process.env, ZSOUND_SMOKE: '1' } })
+// A window covered by another one is not drawn: its rows read as empty and the lyrics don't scroll. Draw it anyway.
+const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion'], { stdio: 'ignore', env: { ...process.env, ZSOUND_SMOKE: '1' } })
 let ws
 try {
   let page
