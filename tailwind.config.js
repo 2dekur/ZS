@@ -5,12 +5,13 @@ export default {
     extend: {
       colors: {
         zs: {
-          bg: '#05070d',
-          surface: '#0b1020',
-          accent: '#2a5bf0',
-          'accent-light': '#8fb0ff',
-          text: '#d7deec',
-          muted: '#7d879c',
+          // Channels from global.css (:root, and the Christmas theme), so "bg-zs-accent/20" follows the theme too.
+          bg: 'rgb(var(--bg) / <alpha-value>)',
+          surface: 'rgb(var(--surface) / <alpha-value>)',
+          accent: 'rgb(var(--accent) / <alpha-value>)',
+          'accent-light': 'rgb(var(--accent-light) / <alpha-value>)',
+          text: 'rgb(var(--text) / <alpha-value>)',
+          muted: 'rgb(var(--muted) / <alpha-value>)',
         },
       },
       fontFamily: {

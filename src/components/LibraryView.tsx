@@ -106,7 +106,7 @@ export default function LibraryView() {
           type="button"
           onClick={() => navigate({ kind: 'liked' })}
           className="lift col-span-2 rounded-2xl p-5 flex flex-col justify-end text-left min-h-[14rem] border border-white/10"
-          style={{ background: 'linear-gradient(135deg, #1c3fb8, #2a5bf0 55%, #0d1d55)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18)' }}
+          style={{ background: 'linear-gradient(135deg, rgb(var(--accent-mid)), rgb(var(--accent)) 55%, rgb(var(--accent-deep)))', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18)' }}
         >
           <Heart className="w-8 h-8 text-white mb-auto" fill="currentColor" />
           <div className="text-3xl font-semibold text-white">{t('lib.liked')}</div>
@@ -146,21 +146,21 @@ export default function LibraryView() {
           </button>
         ))}
         <button type="button" onClick={() => navigate({ kind: 'downloads' })} className="card lift group p-2.5 rounded-2xl text-left">
-          <div className="w-full aspect-square mb-2 rounded-2xl flex items-center justify-center border border-white/10" style={{ background: 'linear-gradient(135deg, #1c3fb8, #0d1d55)' }}>
+          <div className="w-full aspect-square mb-2 rounded-2xl flex items-center justify-center border border-white/10" style={{ background: 'linear-gradient(135deg, rgb(var(--accent-mid)), rgb(var(--accent-deep)))' }}>
             <CircleArrowDown className="w-10 h-10 text-white" />
           </div>
           <div className="text-sm text-zs-text truncate hl">{t('nav.downloads')}</div>
           <div className="text-xs text-zs-muted">{t('lib.songs', { n: downloaded })}</div>
         </button>
         <button type="button" onClick={() => navigate({ kind: 'history' })} className="card lift group p-2.5 rounded-2xl text-left">
-          <div className="w-full aspect-square mb-2 rounded-2xl flex items-center justify-center border border-white/10" style={{ background: 'linear-gradient(135deg, #2d3f8f, #0d1d55)' }}>
+          <div className="w-full aspect-square mb-2 rounded-2xl flex items-center justify-center border border-white/10" style={{ background: 'linear-gradient(135deg, rgb(var(--accent-mid)), rgb(var(--accent-deep)))' }}>
             <History className="w-10 h-10 text-white" />
           </div>
           <div className="text-sm text-zs-text truncate hl">{t('hist.title')}</div>
           <div className="text-xs text-zs-muted line-clamp-2">{t('hist.desc')}</div>
         </button>
         <button type="button" onClick={() => navigate({ kind: 'local' })} className="card lift group p-2.5 rounded-2xl text-left">
-          <div className="w-full aspect-square mb-2 rounded-2xl flex items-center justify-center border border-white/10" style={{ background: 'linear-gradient(135deg, #2d3f8f, #0d1d55)' }}>
+          <div className="w-full aspect-square mb-2 rounded-2xl flex items-center justify-center border border-white/10" style={{ background: 'linear-gradient(135deg, rgb(var(--accent-mid)), rgb(var(--accent-deep)))' }}>
             <HardDrive className="w-10 h-10 text-white" />
           </div>
           <div className="text-sm text-zs-text truncate hl">{t('loc.title')}</div>

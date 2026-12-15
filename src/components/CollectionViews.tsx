@@ -134,7 +134,7 @@ export function LikedView() {
     <div className="view-pad view-in">
       <Header
         cover={
-          <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0 border border-white/10" style={{ background: 'linear-gradient(135deg, #1c3fb8, #2a5bf0 55%, #0d1d55)' }}>
+          <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0 border border-white/10" style={{ background: 'linear-gradient(135deg, rgb(var(--accent-mid)), rgb(var(--accent)) 55%, rgb(var(--accent-deep)))' }}>
             <Heart className="w-16 h-16 text-white" fill="currentColor" />
           </div>
         }

@@ -390,4 +390,13 @@ const sealed = seal(key, audio)
 assert.ok(!sealed.subarray(16, 1016).equals(audio.subarray(0, 1000)))
 assert.ok(open(key, sealed).equals(audio))
 
+// Undo: what was removed goes back to its place, even if the list changed since; Christmas turns on by itself in season.
+const { takeOut, putBack, inSeason } = await import('../src/audio/algo.ts')
+const cut = takeOut(['a', 'b', 'c', 'd', 'e'], (_x, i) => i === 1 || i === 3)
+assert.deepEqual(cut.kept, ['a', 'c', 'e'])
+assert.deepEqual(putBack(cut.kept, cut.removed), ['a', 'b', 'c', 'd', 'e'])
+assert.deepEqual(putBack([], cut.removed), ['b', 'd'])
+assert.deepEqual(putBack(['x', 'y', 'z'], [[0, 'a'], [1, 'b']], 2), ['x', 'y', 'a', 'b', 'z'])
+assert.deepEqual([[2026, 10, 30], [2026, 11, 1], [2027, 0, 1], [2027, 0, 2]].map(([y, m, d]) => inSeason(new Date(y, m, d))), [false, true, true, false])
+
 console.log('ZS algo OK')

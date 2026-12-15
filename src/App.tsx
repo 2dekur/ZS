@@ -20,6 +20,7 @@ import Player from './components/Player'
 import ContextMenu from './components/ContextMenu'
 import Toast from './components/Toast'
 import UpdateNotice from './components/UpdateNotice'
+import Snow from './components/Snow'
 
 // A page that throws only takes itself down: the sidebar, the player and the music keep going, "Retry" rebuilds it.
 class PageGuard extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -79,6 +80,7 @@ export default function App() {
       <Toast />
       <UpdateNotice />
       <NowPlaying />
+      <Snow />
     </div>
   )
 }

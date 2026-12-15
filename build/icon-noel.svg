@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Christmas version of icon.svg, source of build/icon-noel.png (512 px): snow on the Z, on the ground and in the air.
+       Zsound app icon: a luminous gradient Z ribbon on a deep night squircle with colour glows. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#173a7c"/>
+      <stop offset="1" stop-color="#06102c"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="0.2" cy="0.85" r="0.7">
+      <stop offset="0" stop-color="#2a5bf0" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#2a5bf0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="0.9" cy="0.1" r="0.65">
+      <stop offset="0" stop-color="#3f86d8" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#3f86d8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="z" gradientUnits="userSpaceOnUse" x1="300" y1="260" x2="724" y2="764">
+      <stop offset="0" stop-color="#6fb4ff"/>
+      <stop offset="0.35" stop-color="#4f93ff"/>
+      <stop offset="0.7" stop-color="#3d6dff"/>
+      <stop offset="1" stop-color="#3a7dff"/>
+    </linearGradient>
+    <linearGradient id="zShine" gradientUnits="userSpaceOnUse" x1="0" y1="260" x2="0" y2="764">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.75"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#8fb0ff" stop-opacity="0.3"/>
+    </linearGradient>
+    <filter id="halo" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <clipPath id="tile"><rect x="32" y="32" width="960" height="960" rx="232"/></clipPath>
+    <!-- The Z: one ribbon with rounded ends and joins. -->
+    <path id="zShape" d="M 318 318 H 706 L 318 706 H 706" fill="none" stroke-width="116" stroke-linecap="round" stroke-linejoin="round"/>
+    <linearGradient id="snow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#eef6ff"/>
+      <stop offset="1" stop-color="#b9d3f5"/>
+    </linearGradient>
+    <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#dcebff"/>
+      <stop offset="1" stop-color="#7ba4e0"/>
+    </linearGradient>
+    <g id="flake" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round">
+      <path id="arm" d="M0 0V-30M0 -19L-8 -27M0 -19L8 -27"/>
+      <use href="#arm" transform="rotate(60)"/><use href="#arm" transform="rotate(120)"/><use href="#arm" transform="rotate(180)"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)"/>
+    </g>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="32" y="32" width="960" height="960" fill="url(#bg)"/>
+    <rect x="32" y="32" width="960" height="960" fill="url(#glowBlue)"/>
+    <rect x="32" y="32" width="960" height="960" fill="url(#glowViolet)"/>
+    <g opacity="0.75"><use href="#flake" transform="translate(190 210) scale(1)"/><use href="#flake" transform="translate(842 176) scale(1.1333333333333333)"/><use href="#flake" transform="translate(880 470) scale(0.8666666666666667)"/><use href="#flake" transform="translate(150 520) scale(0.8)"/><use href="#flake" transform="translate(520 150) scale(0.6666666666666666)"/><use href="#flake" transform="translate(840 640) scale(0.6)"/><use href="#flake" transform="translate(215 700) scale(0.6)"/></g>
+    <g fill="#fff" opacity="0.8"><circle cx="300" cy="130" r="7"/><circle cx="420" cy="190" r="5"/><circle cx="640" cy="120" r="6"/><circle cx="740" cy="200" r="8"/><circle cx="930" cy="300" r="7"/><circle cx="110" cy="350" r="8"/><circle cx="180" cy="420" r="5"/><circle cx="230" cy="340" r="6"/><circle cx="820" cy="380" r="6"/><circle cx="920" cy="590" r="8"/><circle cx="100" cy="640" r="7"/><circle cx="400" cy="470" r="6"/><circle cx="600" cy="560" r="6"/><circle cx="350" cy="560" r="5"/><circle cx="860" cy="730" r="6"/><circle cx="250" cy="600" r="5"/><circle cx="690" cy="480" r="5"/></g>
+    <!-- Halo under the Z: it glows on the dark tile. -->
+    <use href="#zShape" stroke="#3d6dff" opacity="0.7" filter="url(#halo)"/>
+    <path d="M32 850C180 780 330 800 480 850S800 900 992 800V992H32Z" fill="url(#hill)" opacity="0.55"/>
+    <path d="M32 912C220 850 400 930 580 912S860 850 992 890V992H32Z" fill="url(#hill)"/>
+  </g>
+  <use href="#zShape" stroke="url(#z)"/>
+  <g fill="url(#snow)">
+    <path transform="translate(0 78) scale(1 0.66)" d="M258 326C244 258 286 226 340 234C398 212 468 222 520 228C598 214 668 220 714 236C766 246 784 290 768 336C754 358 728 350 716 328C700 306 676 312 662 338C646 374 610 368 598 334C582 308 548 310 530 328C512 354 478 352 464 328C446 304 420 308 406 340C390 382 350 376 338 340C326 316 306 322 296 340C284 360 264 352 258 326Z"/>
+    <path d="M446 662C492 622 556 616 610 622C662 612 716 618 742 642C774 664 782 704 766 730C750 746 730 732 718 710C700 690 678 700 664 722C648 744 622 734 612 708C596 686 566 692 550 706C526 722 478 704 446 662Z"/>
+  </g>
+  <rect x="34" y="34" width="956" height="956" rx="230" fill="none" stroke="url(#rim)" stroke-width="6"/>
+</svg>

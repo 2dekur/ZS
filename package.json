@@ -1,6 +1,6 @@
 {
   "name": "zsound",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Zsound — the music player that doesn't flinch",
   "author": "2dekur",
   "repository": "github:2dekur/ZS",
@@ -44,6 +44,10 @@
       {
         "from": "build/icon.png",
         "to": "icon.png"
+      },
+      {
+        "from": "build/icon-noel.png",
+        "to": "icon-noel.png"
       }
     ],
     "directories": {

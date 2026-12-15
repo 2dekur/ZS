@@ -7,6 +7,7 @@ import { startController } from './audio/controller'
 import { startReleaseWatch } from './audio/releases'
 import { appInfoAtom, updateStateAtom } from './store/player'
 import { langAtom } from './i18n'
+import { startTheme } from './theme'
 import '@fontsource-variable/inter/opsz.css'
 import './styles/global.css'
 
@@ -14,6 +15,7 @@ const store = getDefaultStore()
 const root = document.documentElement
 const mini = location.hash === '#mini'
 root.dataset.anim = 'full'
+startTheme()
 root.lang = store.get(langAtom)
 store.sub(langAtom, () => { root.lang = store.get(langAtom) })
 

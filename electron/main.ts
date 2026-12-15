@@ -66,7 +66,8 @@ function loadRenderer(win: BrowserWindow, hash = '') {
   win.webContents.on('will-navigate', (e) => e.preventDefault())
 }
 
-const iconPath = () => (app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(__dirname, '../build/icon.png'))
+let xmas = false // Christmas theme on (the renderer decides): the window, taskbar and tray icon get the snowy one
+const iconPath = () => path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, '../build'), xmas ? 'icon-noel.png' : 'icon.png')
 
 function showMain() {
   if (!mainWindow) return
@@ -165,8 +166,9 @@ function updateTray() {
   ]))
 }
 
+const trayIcon = () => nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 })
 function createTray() {
-  tray = new Tray(nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 }))
+  tray = new Tray(trayIcon())
   tray.on('click', showMain)
   updateTray()
 }
@@ -219,7 +221,10 @@ async function handleAudio(req: Request): Promise<Response> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await resolve(id, { force: attempt > 0 })
     const f = r && pick(r, q)
-    if (!f) return new Response('stream unavailable', { status: 502 })
+    if (!f) {
+      logError('stream', `${id} no stream found (${q}), try ${attempt + 1}`)
+      return new Response('stream unavailable', { status: 502 })
+    }
     if (attempt === 0) {
       const key = `${id}:${f.itag}`
       zsbuf.fill(key, f)
@@ -238,6 +243,7 @@ async function handleAudio(req: Request): Promise<Response> {
     }
     return new Response(res.body, { status: res.status, headers: out })
   }
+  logError('stream', `${id} refused twice`)
   return new Response('stream expired', { status: 502 })
 }
 
@@ -296,6 +302,11 @@ if (process.env.ZSOUND_SMOKE === '1') {
 }
 
 initState(app.getPath('userData'))
+zsbuf.setTroubleLog((what) => logError('stream', what))
+zsbuf.setFreshAddress(async (key) => {
+  const [id, itag] = key.split(':')
+  return (await resolve(id, { force: true }))?.formats.find((f) => f.itag === Number(itag)) ?? null
+})
 
 app.whenReady().then(() => {
   lang = app.getLocale().startsWith('fr') ? 'fr' : 'en'
@@ -384,6 +395,12 @@ ipcMain.on('window:close', (e) => BrowserWindow.fromWebContents(e.sender)?.close
 ipcMain.on('store:get', (e, key) => { e.returnValue = getItem(str(key, 100)) })
 ipcMain.on('store:set', (_e, key, value) => setItem(str(key, 100), typeof value === 'string' ? value : null))
 
+ipcMain.on('app:xmas', (_e, on) => {
+  if (xmas === (on === true)) return
+  xmas = on === true
+  for (const w of BrowserWindow.getAllWindows()) w.setIcon(iconPath())
+  tray?.setImage(trayIcon())
+})
 ipcMain.handle('app:info', () => ({
   version: app.getVersion(),
   packaged: app.isPackaged,
@@ -546,6 +563,26 @@ ipcMain.handle('cover:data', async (_e, url) => {
 ipcMain.on('stream:prefetch', (_e, id) => {
   if (local.has(id)) return
   try { bufferStream(asId(id), false).catch(() => {}) } catch { /* ignore bad ids */ }
+})
+// Songs on screen, top first: their first seconds are fetched two at a time so any click starts at once. A new list
+// replaces the old one. Not on a slow link (the playing song comes first), and at most 60 per 10 minutes.
+let visible: string[] = []
+let warming = 0
+const warmedAt = new Map<string, number>() // the last 10 minutes
+function warmVisible() {
+  for (const [id, at] of warmedAt) if (Date.now() - at > 600_000) warmedAt.delete(id)
+  while (warming < 2 && visible.length && warmedAt.size < 60 && (zsbuf.speedKbps() ?? Infinity) >= 800) {
+    const id = visible.shift()!
+    if (warmedAt.has(id)) continue
+    warmedAt.set(id, Date.now())
+    warming++
+    bufferStream(id, false).catch(() => {}).finally(() => { warming--; warmVisible() })
+  }
+}
+ipcMain.on('stream:visible', (_e, ids) => {
+  if (!Array.isArray(ids)) return
+  visible = ids.slice(0, 10).filter((id): id is string => typeof id === 'string' && /^[\w-]{11}$/.test(id) && !local.has(id))
+  warmVisible()
 })
 ipcMain.on('stream:preload', (_e, id) => {
   if (local.has(id)) return

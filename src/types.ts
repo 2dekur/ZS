@@ -95,6 +95,8 @@ export interface Settings {
   crossfade?: number
   closeToTray?: boolean
   dynamicColor?: boolean
+  /** Christmas theme. Not set: on by itself from December 1 to January 1. */
+  xmas?: boolean
   discord?: boolean
   speed?: number
   globalKeys?: boolean
@@ -196,6 +198,10 @@ declare global {
       onImportProgress: (cb: (p: { done: number; total: number }) => void) => () => void
       coverColor: (url: string) => Promise<[number, number, number] | null>
       prefetch: (id: string) => void
+      /** Songs on screen now, top first: main gets their first seconds ready. */
+      warmVisible: (ids: string[]) => void
+      /** Christmas icon for the window, the taskbar and the tray. */
+      setXmas: (on: boolean) => void
       preload: (id: string) => void
       bufferStats: () => Promise<{ tracks: number; mb: number }>
       streamInfo: (id: string, q: Quality) => Promise<StreamMeta | null>

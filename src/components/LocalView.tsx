@@ -118,7 +118,7 @@ export default function LocalView() {
     <div className="view-pad view-in">
       <Header
         cover={
-          <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0" style={{ background: 'linear-gradient(135deg, #2d3f8f, #0d1d55)', boxShadow: 'var(--rim)' }}>
+          <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0" style={{ background: 'linear-gradient(135deg, rgb(var(--accent-mid)), rgb(var(--accent-deep)))', boxShadow: 'var(--rim)' }}>
             <HardDrive className="w-16 h-16 text-white" />
           </div>
         }

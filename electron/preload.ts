@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('zsound', {
   onImportProgress: on('import:progress'),
   coverColor: (url: string) => ipcRenderer.invoke('cover:color', url),
   prefetch: (id: string) => ipcRenderer.send('stream:prefetch', id),
+  warmVisible: (ids: string[]) => ipcRenderer.send('stream:visible', ids),
+  setXmas: (on: boolean) => ipcRenderer.send('app:xmas', on),
   preload: (id: string) => ipcRenderer.send('stream:preload', id),
   bufferStats: () => ipcRenderer.invoke('stream:stats'),
   streamInfo: (id: string, q: string) => ipcRenderer.invoke('stream:info', id, q),

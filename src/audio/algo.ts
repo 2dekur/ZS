@@ -37,6 +37,28 @@ export function duplicates(tracks: Track[]): Track[] {
   return [...groups.values()].flatMap((g) => g.filter((a) => g.some((b) => b !== a && Math.abs(a.duration - b.duration) <= 3)))
 }
 
+/** December 1 to January 1: the Christmas theme turns on by itself. */
+export const inSeason = (d: Date) => d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() === 1)
+
+/** Takes items out of a list and remembers where they were, so "Undo" can put them back. */
+export function takeOut<T>(list: T[], gone: (x: T, i: number) => boolean) {
+  const kept: T[] = []
+  const removed: [number, T][] = []
+  list.forEach((x, i) => (gone(x, i) ? removed.push([i, x]) : kept.push(x)))
+  return { kept, removed }
+}
+/** Puts removed items back at their old places (in a list that may have changed since), never before `from`. */
+export function putBack<T>(list: T[], removed: [number, T][], from = 0): T[] {
+  const a = [...list]
+  let min = from
+  for (const [i, x] of removed) {
+    const at = Math.min(Math.max(i, min), a.length)
+    a.splice(at, 0, x)
+    min = at + 1
+  }
+  return a
+}
+
 const SETTINGS: Record<AlgoMode, { likedBonus: number; novelty: number; seedArtistMax: number; gap: number; consensus: number }> = {
   style: { likedBonus: 0.6, novelty: -0.2, seedArtistMax: 3, gap: 1, consensus: 0.25 },
   balanced: { likedBonus: 0.4, novelty: 0.15, seedArtistMax: 2, gap: 2, consensus: 0.3 },

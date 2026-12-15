@@ -59,6 +59,15 @@ export function speedKbps(): number | null {
 // buffered. Every CHECK_MS, fewer than MIN_BYTES received means it is cut and asked again from where it stopped.
 const CHECK_MS = 4000
 const MIN_BYTES = 192 * 1024 // ~380 kbit/s, more than twice what the best stream needs
+/** Told about every cut or failed download (main.ts writes it to zsound.log). */
+let onTrouble = (_what: string) => {}
+export const setTroubleLog = (fn: (what: string) => void) => { onTrouble = fn }
+
+/** Finds a new address for the same file. Some addresses serve the first seconds, then refuse the rest (HTTP 403)
+    however often they are asked: the song used to stay loading there. */
+let freshAddress = async (_key: string): Promise<AudioFormat | null> => null
+export const setFreshAddress = (fn: typeof freshAddress) => { freshAddress = fn }
+
 async function* fetchBytes(url: string, headers: Record<string, string>, strict: boolean) {
   const ctl = new AbortController()
   let got = 0
@@ -76,16 +85,19 @@ async function* fetchBytes(url: string, headers: Record<string, string>, strict:
       got += value.byteLength
       yield value
     }
+  } catch (err) {
+    throw ctl.signal.aborted ? ctl.signal.reason : err // "slow"/"stalled" instead of a bare "aborted"
   } finally {
     clearInterval(check)
     ctl.abort()
   }
 }
 
-async function run(e: Entry) {
+async function run(e: Entry, key: string) {
   const t0 = Date.now()
   const b0 = e.received
   let retries = 0
+  let renewed = false
   try {
     while (e.received < Math.min(e.limit, e.size)) {
       const end = Math.min(e.limit, e.size) - 1
@@ -99,7 +111,16 @@ async function run(e: Entry) {
           notify(e)
         }
       } catch (err) {
-        if (++retries > 5) throw err
+        retries++
+        onTrouble(`${key} ${(err as Error).message}, try ${retries}: ${e.received >> 10} of ${e.size >> 10} KB after ${Date.now() - t0} ms`)
+        if (/^HTTP (403|410)$/.test((err as Error).message)) {
+          const f = renewed ? null : await freshAddress(key)
+          if (f?.size !== e.size) throw err // refused again, or another file: its bytes would not follow on
+          renewed = true
+          e.url = f.url
+          e.headers = f.headers
+        }
+        if (retries > 5) throw err
       }
     }
     const bytes = e.received - b0
@@ -138,7 +159,7 @@ function want(key: string, f: AudioFormat, bytes: number) {
   const e = entry(key, f)
   if (!e || e.error) return
   e.limit = Math.max(e.limit, Math.min(bytes, e.size))
-  if (!e.task && e.received < e.limit) e.task = run(e)
+  if (!e.task && e.received < e.limit) e.task = run(e, key)
 }
 
 export const warm = (key: string, f: AudioFormat) => want(key, f, HEAD_BYTES)

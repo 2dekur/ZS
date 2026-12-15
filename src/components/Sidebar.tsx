@@ -36,7 +36,7 @@ export default function Sidebar() {
       key={p.id}
       type="button"
       onClick={() => navigate({ kind: 'playlist', id: p.id })}
-      {...trackDrop((tr) => addToPlaylist({ id: p.id, track: tr }), hover(p.id))}
+      {...trackDrop((tr) => addToPlaylist({ id: p.id, tracks: [tr] }), hover(p.id))}
       className={`lib-item group ${is({ kind: 'playlist', id: p.id }) ? 'active' : ''} ${over === p.id ? 'drop-on' : ''}`}
     >
       <Cover src={p.cover ?? p.tracks[0]?.thumbnail} size={96} className="w-9 h-9" rounded="rounded-lg" />
@@ -75,7 +75,7 @@ export default function Sidebar() {
           {...trackDrop((tr) => (likedIds.has(tr.id) ? toast(t('toast.alreadyLiked')) : toggleLike(tr)), hover('liked'))}
           className={`lib-item group ${is({ kind: 'liked' }) ? 'active' : ''} ${over === 'liked' ? 'drop-on' : ''}`}
         >
-          <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg, #2a5bf0, #0f2a7a)' }}>
+          <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg, rgb(var(--accent)), rgb(var(--accent-deep)))' }}>
             <Heart className="w-4 h-4 text-white" fill="currentColor" />
           </div>
           <div className="min-w-0 text-left">

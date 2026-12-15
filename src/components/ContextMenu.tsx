@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { ListStart, ListEnd, Radio, Heart, ListPlus, Disc3, Trash, Plus, ChevronLeft, UserRound, CircleArrowDown, PencilLine } from 'lucide-react'
+import { ListStart, ListEnd, Radio, Heart, ListPlus, Disc3, Trash, Plus, ChevronLeft, UserRound, CircleArrowDown, PencilLine, ListChecks } from 'lucide-react'
 import {
-  contextMenuAtom, playNextAtom, addToQueueAtom, likedIdsAtom, toggleLikeAtom, playlistsAtom,
+  contextMenuAtom, playNextAtom, addToQueueAtom, likedIdsAtom, setLikedAtom, playlistsAtom,
   addToPlaylistAtom, createPlaylistAtom, removeFromPlaylistAtom, navigateAtom, playMixAtom, showToastAtom,
   downloadsAtom, settingsAtom, editLocalAtom,
 } from '../store/player'
@@ -27,7 +27,7 @@ export default function ContextMenu() {
   const playNext = useSetAtom(playNextAtom)
   const addToQueue = useSetAtom(addToQueueAtom)
   const setEditLocal = useSetAtom(editLocalAtom)
-  const toggleLike = useSetAtom(toggleLikeAtom)
+  const setLiked = useSetAtom(setLikedAtom)
   const addToPlaylist = useSetAtom(addToPlaylistAtom)
   const createPlaylist = useSetAtom(createPlaylistAtom)
   const removeFromPlaylist = useSetAtom(removeFromPlaylistAtom)
@@ -40,7 +40,7 @@ export default function ContextMenu() {
 
   useEffect(() => {
     if (!menu) return
-    setPickPlaylist(false)
+    setPickPlaylist(!!menu.many?.pick)
     const close = (e: Event) => {
       if (e instanceof MouseEvent && ref.current?.contains(e.target as Node)) return
       setMenu(null)
@@ -68,10 +68,15 @@ export default function ContextMenu() {
   }, [menu, pickPlaylist])
 
   if (!menu) return null
-  const { track, playlistId, index } = menu
-  const done = (fn: () => void) => () => { fn(); setMenu(null) }
-  const liked = likedIds.has(track.id)
-  const isLocal = track.thumbnail.startsWith('zsa://cover/')
+  const { track, playlistId, index, many, select } = menu
+  const tracks = many?.tracks ?? [track]
+  const indexes = many?.indexes ?? (index != null ? [index] : [])
+  const done = (fn: () => void) => () => { fn(); many?.done(); setMenu(null) }
+  const liked = tracks.every((tr) => likedIds.has(tr.id))
+  // Music on this PC: already offline, and YouTube radios don't know it.
+  const online = tracks.filter((tr) => !tr.thumbnail.startsWith('zsa://cover/'))
+  const isLocal = !online.length
+  const saved = online.every((tr) => downloads[tr.id]?.status === 'done')
 
   return (
     <div
@@ -86,45 +91,45 @@ export default function ContextMenu() {
           <Item icon={<ChevronLeft className="w-4 h-4" />} label={t('menu.back')} onClick={() => setPickPlaylist(false)} />
           <div className="h-px bg-white/10 my-1" />
           <Item icon={<Plus className="w-4 h-4" />} label={t('lib.newPlaylist')} onClick={done(() => {
-            createPlaylist({ name: t('lib.myPlaylist', { n: playlists.length + 1 }), tracks: [track] })
+            createPlaylist({ name: t('lib.myPlaylist', { n: playlists.length + 1 }), tracks })
             toast(t('toast.playlistCreated'))
           })} />
           <div className="max-h-60 overflow-y-auto scrollbar-thin">
             {playlists.map((p) => (
-              <Item key={p.id} icon={<ListPlus className="w-4 h-4" />} label={p.name} onClick={done(() => addToPlaylist({ id: p.id, track }))} />
+              <Item key={p.id} icon={<ListPlus className="w-4 h-4" />} label={p.name} onClick={done(() => addToPlaylist({ id: p.id, tracks }))} />
             ))}
           </div>
         </>
       ) : (
         <>
-          <div className="px-3 pt-1.5 pb-2 text-xs text-zs-muted truncate">{track.title} · {track.artist}</div>
-          {/* Music on this PC: already offline, and YouTube radios don't know it. */}
-          <Item icon={<ListStart className="w-4 h-4" />} label={t('menu.playNext')} onClick={done(() => playNext(track))} />
-          <Item icon={<ListEnd className="w-4 h-4" />} label={t('menu.addQueue')} onClick={done(() => addToQueue(track))} />
-          {!isLocal && (
+          <div className="px-3 pt-1.5 pb-2 text-xs text-zs-muted truncate">{many ? t('sel.count', { n: tracks.length }) : `${track.title} · ${track.artist}`}</div>
+          {select && <Item icon={<ListChecks className="w-4 h-4" />} label={t('sel.start')} onClick={done(select)} />}
+          <Item icon={<ListStart className="w-4 h-4" />} label={t('menu.playNext')} onClick={done(() => playNext(tracks))} />
+          <Item icon={<ListEnd className="w-4 h-4" />} label={t('menu.addQueue')} onClick={done(() => addToQueue(tracks))} />
+          {!isLocal && !many && (
             <Item icon={<Radio className="w-4 h-4" />} label={t('menu.radio')} onClick={done(() => {
               toast(t('toast.radio', { t: track.title }))
               playMix(track)
             })} />
           )}
           <div className="h-px bg-white/10 my-1" />
-          <Item icon={<Heart className="w-4 h-4" fill={liked ? 'currentColor' : 'none'} />} label={t(liked ? 'menu.unlike' : 'menu.like')} onClick={done(() => toggleLike(track))} />
+          <Item icon={<Heart className="w-4 h-4" fill={liked ? 'currentColor' : 'none'} />} label={t(liked ? 'menu.unlike' : 'menu.like')} onClick={done(() => setLiked({ tracks, on: !liked }))} />
           <Item icon={<ListPlus className="w-4 h-4" />} label={t('menu.addPlaylist')} onClick={() => setPickPlaylist(true)} />
-          {isLocal ? null : downloads[track.id]?.status === 'done'
-            ? <Item icon={<Trash className="w-4 h-4" />} label={t('dl.remove')} onClick={done(() => window.zsound.removeDownload(track.id))} />
-            : <Item icon={<CircleArrowDown className="w-4 h-4" />} label={t('dl.download')} onClick={done(() => window.zsound.download([track], quality))} />}
-          {isLocal && <Item icon={<PencilLine className="w-4 h-4" />} label={t('loc.edit')} onClick={done(() => setEditLocal(track))} />}
-          {playlistId && index != null && (
-            <Item icon={<Trash className="w-4 h-4" />} label={t('menu.removePlaylist')} onClick={done(() => removeFromPlaylist({ id: playlistId, index }))} />
+          {isLocal ? null : saved
+            ? <Item icon={<Trash className="w-4 h-4" />} label={t('dl.remove')} onClick={done(() => online.forEach((tr) => window.zsound.removeDownload(tr.id)))} />
+            : <Item icon={<CircleArrowDown className="w-4 h-4" />} label={t('dl.download')} onClick={done(() => window.zsound.download(online, quality))} />}
+          {isLocal && !many && <Item icon={<PencilLine className="w-4 h-4" />} label={t('loc.edit')} onClick={done(() => setEditLocal(track))} />}
+          {playlistId && indexes.length > 0 && (
+            <Item icon={<Trash className="w-4 h-4" />} label={t('menu.removePlaylist')} onClick={done(() => removeFromPlaylist({ id: playlistId, indexes }))} />
           )}
-          {track.artistIds && track.artistIds.length > 1
+          {many ? null : track.artistIds && track.artistIds.length > 1
             ? track.artist.split(', ').map((name, i) => track.artistIds![i] && (
               <Item key={track.artistIds![i]} icon={<UserRound className="w-4 h-4" />} label={name} onClick={done(() => navigate({ kind: 'artist', id: track.artistIds![i] }))} />
             ))
             : track.artistId && (
               <Item icon={<UserRound className="w-4 h-4" />} label={t('menu.artist')} onClick={done(() => navigate({ kind: 'artist', id: track.artistId! }))} />
             )}
-          {track.albumId && (
+          {!many && track.albumId && (
             <Item icon={<Disc3 className="w-4 h-4" />} label={t('menu.album')} onClick={done(() => navigate({ kind: 'collection', id: track.albumId! }))} />
           )}
         </>

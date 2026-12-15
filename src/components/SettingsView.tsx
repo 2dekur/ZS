@@ -10,6 +10,7 @@ import { ACTIONS, keysOf, comboOf, assign, pretty, type Action } from '../audio/
 import { Toggle, fileSpec, isHiRes } from './ui'
 import { stopAi } from '../audio/zsai'
 import { useT, langAtom, LANGS, type Key } from '../i18n'
+import { xmasOn } from '../theme'
 import type { Quality } from '../types'
 
 const QUALITIES: Quality[] = ['low', 'normal', 'high', 'zs']
@@ -355,7 +356,7 @@ export default function SettingsView() {
                 key={id}
                 type="button"
                 onClick={() => patch({ quality: id })}
-                className={`lift relative text-left p-4 rounded-2xl border transition-colors ${on ? 'border-[rgba(143,176,255,0.4)]' : 'border-white/10 hover:border-white/20'}`}
+                className={`lift relative text-left p-4 rounded-2xl border transition-colors ${on ? 'border-zs-accent-light/40' : 'border-white/10 hover:border-white/20'}`}
                 style={{ background: on ? 'var(--glass-blue)' : 'var(--glass)', boxShadow: 'var(--shine)' }}
               >
                 {on && <Check className="absolute top-3 right-3 w-4 h-4 text-zs-accent-light" />}
@@ -437,7 +438,7 @@ export default function SettingsView() {
                 key={m}
                 type="button"
                 onClick={() => patch({ algoMode: m })}
-                className={`lift relative text-left p-4 rounded-2xl border transition-colors ${on ? 'border-[rgba(143,176,255,0.4)]' : 'border-white/10 hover:border-white/20'}`}
+                className={`lift relative text-left p-4 rounded-2xl border transition-colors ${on ? 'border-zs-accent-light/40' : 'border-white/10 hover:border-white/20'}`}
                 style={{ background: on ? 'var(--glass-blue)' : 'var(--glass)', boxShadow: 'var(--shine)' }}
               >
                 {on && <Check className="absolute top-3 right-3 w-4 h-4 text-zs-accent-light" />}
@@ -499,6 +500,9 @@ export default function SettingsView() {
         </Line>
         <Line label={t('set.tray')} desc={t('set.trayDesc')}>
           <Toggle label={t('set.tray')} on={s.closeToTray !== false} onChange={(v) => patch({ closeToTray: v })} />
+        </Line>
+        <Line label={t('set.xmas')} desc={t('set.xmasDesc')}>
+          <Toggle label={t('set.xmas')} on={xmasOn(s)} onChange={(v) => patch({ xmas: v })} />
         </Line>
         <Line label={t('set.dyn')} desc={t('set.dynDesc')}>
           <Toggle label={t('set.dyn')} on={s.dynamicColor !== false} onChange={(v) => patch({ dynamicColor: v })} />

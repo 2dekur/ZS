@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { AudioLines, CircleArrowDown, CircleCheck } from 'lucide-react'
-import { contextMenuAtom, navigateAtom, downloadsAtom, settingsAtom, showToastAtom } from '../store/player'
+import { contextMenuAtom, navigateAtom, downloadsAtom, settingsAtom, showToastAtom, type MenuTarget } from '../store/player'
 import { useT } from '../i18n'
 import type { Track } from '../types'
 
@@ -98,7 +98,7 @@ export function Cover({ src, size = 96, className = '', rounded = 'rounded-lg', 
   const shown = yt && clean ? clean.to : url
   if (!url || failed === url || missingCovers.has(url)) {
     return (
-      <div className={`${className} ${rounded} flex items-center justify-center flex-shrink-0`} style={{ background: 'linear-gradient(135deg, rgba(42,91,240,0.35), #0b1020)' }}>
+      <div className={`${className} ${rounded} flex items-center justify-center flex-shrink-0`} style={{ background: 'linear-gradient(135deg, rgb(var(--accent) / 0.35), rgb(var(--surface)))' }}>
         <AudioLines className="w-1/3 h-1/3 text-white/40" />
       </div>
     )
@@ -157,15 +157,42 @@ export function IconBtn({ onClick, title, active, disabled, className = '', chil
 
 export function useOpenMenu() {
   const set = useSetAtom(contextMenuAtom)
-  return (e: React.MouseEvent, track: Track, extra: { playlistId?: string; index?: number } = {}) => {
+  return (e: React.MouseEvent, track: Track, extra: Omit<MenuTarget, 'track'> = {}) => {
     e.preventDefault()
     e.stopPropagation()
     set({ x: e.clientX, y: e.clientY, track, ...extra })
   }
 }
 
+// Songs on screen are got ready once the view rests for 400 ms, so a click starts at once (hover still goes first).
+const onScreen = new Map<Element, string>()
+let restTimer: ReturnType<typeof setTimeout> | undefined
+const screenWatch = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    const id = (e.target as HTMLElement).dataset.track
+    if (e.isIntersecting && id) onScreen.set(e.target, id)
+    else onScreen.delete(e.target)
+  }
+  clearTimeout(restTimer)
+  restTimer = setTimeout(() => {
+    const top = [...onScreen].map(([el, id]) => ({ id, y: el.getBoundingClientRect().top })).sort((a, b) => a.y - b.y)
+    if (top.length) window.zsound.warmVisible(top.slice(0, 10).map((x) => x.id))
+  }, 400)
+})
+/** Put on a song's element, with data-track={id}. */
+export function useOnScreen(id: string) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    screenWatch.observe(el)
+    return () => { screenWatch.unobserve(el); onScreen.delete(el) }
+  }, [id])
+  return ref
+}
+
 /** Downloads a whole list for offline listening; shows a check once everything is saved. */
-export function DownloadAll({ tracks }: { tracks: Track[] }) {
+export function DownloadAll({ tracks, className = 'w-10 h-10', icon = 'w-6 h-6' }: { tracks: Track[]; className?: string; icon?: string }) {
   const downloads = useAtomValue(downloadsAtom)
   const quality = useAtomValue(settingsAtom).quality
   const toast = useSetAtom(showToastAtom)
@@ -182,9 +209,9 @@ export function DownloadAll({ tracks }: { tracks: Track[] }) {
         window.zsound.download(missing, quality)
         toast(t('dl.queued', { n: missing.length }))
       }}
-      className="w-10 h-10"
+      className={className}
     >
-      {done ? <CircleCheck className="w-6 h-6" /> : <CircleArrowDown className="w-6 h-6" />}
+      {done ? <CircleCheck className={icon} /> : <CircleArrowDown className={icon} />}
     </IconBtn>
   )
 }

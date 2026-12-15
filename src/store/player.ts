@@ -4,7 +4,7 @@ import type { Track, Playlist, Settings, RepeatMode, StreamMeta, View, Shelf, Up
 import type { Play } from '../audio/insights'
 import { tr } from '../i18n'
 import { fileStorage } from './storage'
-import { primaryArtist } from '../audio/algo'
+import { primaryArtist, takeOut, putBack } from '../audio/algo'
 
 const persist = <T,>(key: string, init: T) => atomWithStorage<T>(`zs.${key}`, init, fileStorage, { getOnInit: true })
 
@@ -113,8 +113,17 @@ export const searchResultsAtom = atom<Track[]>([])
 export const isSearchingAtom = atom(false)
 /** The file of "On this PC" whose info is being edited (dialog open while set). */
 export const editLocalAtom = atom<Track | null>(null)
-export const contextMenuAtom = atom<{ x: number; y: number; track: Track; playlistId?: string; index?: number } | null>(null)
-export const toastAtom = atom<{ msg: string; id: number } | null>(null)
+export interface MenuTarget {
+  track: Track
+  playlistId?: string
+  index?: number
+  /** Starts selecting several songs from this row (song lists only). */
+  select?: () => void
+  /** The menu acts on these selected songs instead of `track`. `pick`: opens on the playlist choice. */
+  many?: { tracks: Track[]; indexes: number[]; pick?: boolean; done: () => void }
+}
+export const contextMenuAtom = atom<({ x: number; y: number } & MenuTarget) | null>(null)
+export const toastAtom = atom<{ msg: string; id: number; undo?: () => void } | null>(null)
 const playedAtom = atom<{ track: Track; fromQueue: boolean }[]>([])
 
 export const likedIdsAtom = atom((get) => new Set(get(likedAtom).map((t) => t.id)))
@@ -124,7 +133,7 @@ export const upcomingAtom = atom((get) => {
   return [...get(userQueueAtom), ...c.tracks.slice(c.index + 1)]
 })
 
-export const showToastAtom = atom(null, (_get, set, msg: string) => set(toastAtom, { msg, id: Date.now() }))
+export const showToastAtom = atom(null, (_get, set, msg: string, undo?: () => void) => set(toastAtom, { msg, id: Date.now(), undo }))
 
 /** A song's fresh artists, put everywhere it is saved: playing now, history, likes, playlists, queue and the list it
  *  plays from (songs saved by older versions lacked featured artists). Only what holds the song is written. */
@@ -226,19 +235,20 @@ export const prevAtom = atom(null, (get, set): boolean => {
   return true
 })
 
-export const playNextAtom = atom(null, (get, set, track: Track) => {
-  if (!get(currentTrackAtom)) return set(playMixAtom, track)
-  set(userQueueAtom, [track, ...get(userQueueAtom)])
-  window.zsound.prefetch(track.id)
-  set(showToastAtom, tr('toast.playingNext', { t: track.title }))
-})
-
-export const addToQueueAtom = atom(null, (get, set, track: Track) => {
-  if (!get(currentTrackAtom)) return set(playMixAtom, track)
-  set(userQueueAtom, [...get(userQueueAtom), track])
-  window.zsound.prefetch(track.id)
-  set(showToastAtom, tr('toast.addedQueue', { t: track.title }))
-})
+const enqueue = (get: Getter, set: Setter, tracks: Track[], first: boolean) => {
+  if (!tracks.length) return
+  if (!get(currentTrackAtom)) {
+    if (tracks.length === 1) return set(playMixAtom, tracks[0])
+    return set(playContextAtom, { tracks, index: 0, name: '' })
+  }
+  set(userQueueAtom, first ? [...tracks, ...get(userQueueAtom)] : [...get(userQueueAtom), ...tracks])
+  window.zsound.prefetch(tracks[0].id)
+  set(showToastAtom, tracks.length > 1
+    ? tr(first ? 'toast.playingNextN' : 'toast.addedQueueN', { n: tracks.length })
+    : tr(first ? 'toast.playingNext' : 'toast.addedQueue', { t: tracks[0].title }))
+}
+export const playNextAtom = atom(null, (get, set, tracks: Track[]) => enqueue(get, set, tracks, true))
+export const addToQueueAtom = atom(null, (get, set, tracks: Track[]) => enqueue(get, set, tracks, false))
 
 export const jumpQueueAtom = atom(null, (get, set, i: number) => {
   const q = get(userQueueAtom)
@@ -254,23 +264,32 @@ export const jumpContextAtom = atom(null, (get, set, pos: number) => {
   setCurrent(get, set, c.tracks[pos], false)
 })
 
-export const removeQueuedAtom = atom(null, (get, set, i: number) => {
-  set(userQueueAtom, get(userQueueAtom).filter((_, j) => j !== i))
-})
-
-export const removeUpcomingAtom = atom(null, (get, set, pos: number) => {
-  const c = get(contextAtom)
-  if (pos <= c.index) return
-  set(contextAtom, { ...c, tracks: c.tracks.filter((_, j) => j !== pos) })
-})
-
-export const clearQueueAtom = atom(null, (_get, set) => set(userQueueAtom, []))
-
-export const clearUpcomingAtom = atom(null, (get, set) => {
-  const c = get(contextAtom)
-  set(contextAtom, { ...c, tracks: c.tracks.slice(0, c.index + 1), mixSeed: undefined })
-  set(originalContextAtom, null)
-})
+// Every removal below can be undone from its toast for a few seconds. Undo puts the songs back into the list as it is
+// by then (the next song may have started), it never restores an old copy over newer changes.
+const cutQueue = (get: Getter, set: Setter, gone: (i: number) => boolean, msg: string) => {
+  const { kept, removed } = takeOut<Track>(get(userQueueAtom), (_, i) => gone(i))
+  if (!removed.length) return
+  set(userQueueAtom, kept)
+  set(showToastAtom, msg, () => set(userQueueAtom, putBack(get(userQueueAtom), removed)))
+}
+const cutUpcoming = (get: Getter, set: Setter, gone: (i: number) => boolean, msg: string, all = false) => {
+  const before = get(contextAtom)
+  const original = get(originalContextAtom)
+  const { kept, removed } = takeOut<Track>(before.tracks, (_, i) => i > before.index && gone(i))
+  if (!removed.length) return
+  set(contextAtom, { ...before, tracks: kept, ...(all ? { mixSeed: undefined } : {}) })
+  if (all) set(originalContextAtom, null)
+  set(showToastAtom, msg, () => {
+    const c = get(contextAtom)
+    if (c.name !== before.name || c.tracks[0]?.id !== before.tracks[0]?.id) return // another list plays now
+    set(contextAtom, { ...c, tracks: putBack(c.tracks, removed, c.index + 1), mixSeed: before.mixSeed })
+    if (all && !get(originalContextAtom)) set(originalContextAtom, original)
+  })
+}
+export const removeQueuedAtom = atom(null, (get, set, i: number) => cutQueue(get, set, (j) => j === i, tr('toast.queueRemoved')))
+export const removeUpcomingAtom = atom(null, (get, set, pos: number) => cutUpcoming(get, set, (j) => j === pos, tr('toast.queueRemoved')))
+export const clearQueueAtom = atom(null, (get, set) => cutQueue(get, set, () => true, tr('toast.queueCleared')))
+export const clearUpcomingAtom = atom(null, (get, set) => cutUpcoming(get, set, () => true, tr('toast.queueCleared'), true))
 
 export const toggleShuffleAtom = atom(null, (get, set) => {
   const on = !get(shuffleAtom)
@@ -306,12 +325,23 @@ export const recordSkipAtom = atom(null, (get, set, track: Track) => {
 })
 
 // --- library ---
-export const toggleLikeAtom = atom(null, (get, set, track: Track) => {
+export const setLikedAtom = atom(null, (get, set, { tracks, on }: { tracks: Track[]; on: boolean }) => {
   const liked = get(likedAtom)
-  const has = liked.some((t) => t.id === track.id)
-  set(likedAtom, has ? liked.filter((t) => t.id !== track.id) : [track, ...liked])
-  set(showToastAtom, tr(has ? 'toast.unliked' : 'toast.liked'))
+  if (on) {
+    const seen = new Set(liked.map((t) => t.id))
+    const fresh = tracks.filter((t) => !seen.has(t.id) && seen.add(t.id))
+    set(likedAtom, [...fresh, ...liked])
+    return set(showToastAtom, fresh.length > 1 ? tr('toast.likedN', { n: fresh.length }) : tr('toast.liked'))
+  }
+  const ids = new Set(tracks.map((t) => t.id))
+  const { kept, removed } = takeOut(liked, (t) => ids.has(t.id))
+  set(likedAtom, kept)
+  set(showToastAtom, removed.length > 1 ? tr('toast.unlikedN', { n: removed.length }) : tr('toast.unliked'), () => {
+    const now = get(likedAtom)
+    set(likedAtom, putBack(now, removed.filter(([, t]) => !now.some((x) => x.id === t.id))))
+  })
 })
+export const toggleLikeAtom = atom(null, (get, set, track: Track) => set(setLikedAtom, { tracks: [track], on: !get(likedIdsAtom).has(track.id) }))
 
 export const pushRecentAtom = atom(null, (get, set, track: Track) => {
   set(recentAtom, [track, ...get(recentAtom).filter((t) => t.id !== track.id)].slice(0, 50))
@@ -323,16 +353,25 @@ export const createPlaylistAtom = atom(null, (get, set, { name, tracks = [] }: {
   return id
 })
 
-export const addToPlaylistAtom = atom(null, (get, set, { id, track }: { id: string; track: Track }) => {
+export const addToPlaylistAtom = atom(null, (get, set, { id, tracks }: { id: string; tracks: Track[] }) => {
   const pl = get(playlistsAtom).find((p) => p.id === id)
   if (!pl) return
-  if (pl.tracks.some((t) => t.id === track.id)) return set(showToastAtom, tr('toast.already', { p: pl.name }))
-  set(playlistsAtom, get(playlistsAtom).map((p) => (p.id === id ? { ...p, tracks: [...p.tracks, track] } : p)))
-  set(showToastAtom, tr('toast.addedPlaylist', { p: pl.name }))
+  const seen = new Set(pl.tracks.map((t) => t.id))
+  const fresh = tracks.filter((t) => !seen.has(t.id) && seen.add(t.id))
+  if (!fresh.length) return set(showToastAtom, tr('toast.already', { p: pl.name }))
+  set(playlistsAtom, get(playlistsAtom).map((p) => (p.id === id ? { ...p, tracks: [...p.tracks, ...fresh] } : p)))
+  set(showToastAtom, fresh.length > 1 ? tr('toast.addedPlaylistN', { n: fresh.length, p: pl.name }) : tr('toast.addedPlaylist', { p: pl.name }))
 })
 
-export const removeFromPlaylistAtom = atom(null, (get, set, { id, index }: { id: string; index: number }) => {
-  set(playlistsAtom, get(playlistsAtom).map((p) => (p.id === id ? { ...p, tracks: p.tracks.filter((_, i) => i !== index) } : p)))
+export const removeFromPlaylistAtom = atom(null, (get, set, { id, indexes }: { id: string; indexes: number[] }) => {
+  const pl = get(playlistsAtom).find((p) => p.id === id)
+  if (!pl) return
+  const gone = new Set(indexes)
+  const { kept, removed } = takeOut(pl.tracks, (_, i) => gone.has(i))
+  const write = (fn: (tracks: Track[]) => Track[]) => set(playlistsAtom, get(playlistsAtom).map((p) => (p.id === id ? { ...p, tracks: fn(p.tracks) } : p)))
+  write(() => kept)
+  set(showToastAtom, removed.length > 1 ? tr('toast.removedPlaylistN', { n: removed.length, p: pl.name }) : tr('toast.removedPlaylist', { p: pl.name }),
+    () => write((now) => putBack(now, removed)))
 })
 
 /** Cover, description and folder of a playlist (empty string removes it). */
@@ -351,7 +390,10 @@ export const renamePlaylistAtom = atom(null, (get, set, { id, name }: { id: stri
 })
 
 export const deletePlaylistAtom = atom(null, (get, set, id: string) => {
-  set(playlistsAtom, get(playlistsAtom).filter((p) => p.id !== id))
+  const { kept, removed } = takeOut(get(playlistsAtom), (p) => p.id === id)
+  if (!removed.length) return
+  set(playlistsAtom, kept)
+  set(showToastAtom, tr('toast.playlistDeleted', { p: removed[0][1].name }), () => set(playlistsAtom, putBack(get(playlistsAtom), removed)))
 })
 
 // --- navigation ---

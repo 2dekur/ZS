@@ -1,10 +1,10 @@
 // Full-screen Now Playing: big cover, controls and synced lyrics. Esc or the arrow closes it.
 import { useEffect } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { Play, Pause, SkipBack, SkipForward, Heart, ChevronDown, LoaderCircle, Captions } from 'lucide-react'
-import { nowPlayingOpenAtom, currentTrackAtom, isPlayingAtom, isBufferingAtom, likedIdsAtom, toggleLikeAtom, settingsAtom } from '../store/player'
+import { SkipBack, SkipForward, Heart, ChevronDown, Captions } from 'lucide-react'
+import { nowPlayingOpenAtom, currentTrackAtom, likedIdsAtom, toggleLikeAtom, settingsAtom } from '../store/player'
 import { next, previous } from '../audio/controller'
-import { Seekbar } from './Player'
+import { Seekbar, PlayButton } from './Player'
 import { LyricsView, TranslateMenu, KaraokeButton } from './Lyrics'
 import { Cover, IconBtn, ArtistLink, sized } from './ui'
 import { useT } from '../i18n'
@@ -12,8 +12,6 @@ import { useT } from '../i18n'
 export default function NowPlaying() {
   const [open, setOpen] = useAtom(nowPlayingOpenAtom)
   const track = useAtomValue(currentTrackAtom)
-  const [isPlaying, setIsPlaying] = useAtom(isPlayingAtom)
-  const buffering = useAtomValue(isBufferingAtom)
   const liked = useAtomValue(likedIdsAtom).has(track?.id ?? '')
   const toggleLike = useSetAtom(toggleLikeAtom)
   const [settings, setSettings] = useAtom(settingsAtom)
@@ -34,7 +32,7 @@ export default function NowPlaying() {
 
   if (!open || !track) return null
   return (
-    <div className="fixed inset-0 z-[60] overflow-hidden bg-[#05070d] text-zs-text select-none fade-in" role="dialog" aria-label={t('np.open')}>
+    <div className="fixed inset-0 z-[60] overflow-hidden bg-zs-bg text-zs-text select-none fade-in" role="dialog" aria-label={t('np.open')}>
       <div className="np-backdrop" style={{ backgroundImage: `url("${sized(track.thumbnail, 120)}")` }} />
       <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/60" />
 
@@ -83,16 +81,7 @@ export default function NowPlaying() {
               <IconBtn title={t('player.prev')} onClick={previous} className="w-12 h-12">
                 <SkipBack className="w-7 h-7" fill="currentColor" />
               </IconBtn>
-              <button
-                type="button"
-                aria-label={t(isPlaying ? 'player.pause' : 'player.play')}
-                onClick={() => setIsPlaying((p) => !p)}
-                className="btn-primary w-16 h-16"
-              >
-                {buffering && isPlaying
-                  ? <LoaderCircle className="w-7 h-7 animate-spin" />
-                  : isPlaying ? <Pause className="w-7 h-7" fill="currentColor" /> : <Play className="w-7 h-7 ml-1" fill="currentColor" />}
-              </button>
+              <PlayButton className="w-16 h-16" icon="w-7 h-7" />
               <IconBtn title={t('player.next')} onClick={next} className="w-12 h-12">
                 <SkipForward className="w-7 h-7" fill="currentColor" />
               </IconBtn>

@@ -1,7 +1,7 @@
 import { useSetAtom } from 'jotai'
 import { Play } from 'lucide-react'
 import { navigateAtom } from '../store/player'
-import { Cover, useOpenMenu, isYtEditorial, cleanSubtitle } from './ui'
+import { Cover, useOpenMenu, useOnScreen, isYtEditorial, cleanSubtitle } from './ui'
 import { useT } from '../i18n'
 import type { Track, Collection } from '../types'
 
@@ -21,8 +21,11 @@ function PlayFab({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
 
 export function TrackCard({ track, onPlay }: { track: Track; onPlay: () => void }) {
   const openMenu = useOpenMenu()
+  const ref = useOnScreen(track.id)
   return (
     <div
+      ref={ref}
+      data-track={track.id}
       className="card lift group w-44 flex-shrink-0 p-3 cursor-pointer"
       onClick={onPlay}
       onMouseEnter={() => window.zsound.prefetch(track.id)}

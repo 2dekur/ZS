@@ -103,7 +103,7 @@ export function DownloadsView() {
     <div className="view-pad view-in">
       <Header
         cover={
-          <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0 border border-white/10" style={{ background: 'linear-gradient(135deg, #1c3fb8, #0d1d55)' }}>
+          <div className="w-48 h-48 rounded-2xl flex items-center justify-center shadow-2xl flex-shrink-0 border border-white/10" style={{ background: 'linear-gradient(135deg, rgb(var(--accent-mid)), rgb(var(--accent-deep)))' }}>
             <CircleArrowDown className="w-16 h-16 text-white" />
           </div>
         }
