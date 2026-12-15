@@ -324,6 +324,7 @@ roots.home = (el) => {
         <b>${esc(c.title)}</b>
       </button>`).join('')}</div>` : ''}
     <div class="home-recents"></div>
+    <div class="home-free"></div>
     <div class="home-foryou"></div>
     <div class="home-shelves">${skeletonShelf()}${skeletonShelf()}</div>`
 
@@ -336,6 +337,9 @@ roots.home = (el) => {
       if (tracks.length) el.querySelector('.home-foryou').innerHTML = shelf({ title: `Parce que tu as écouté ${seed.title}`, tracks: tracks.slice(0, 20), collections: [] }, r)
     }).catch(() => {})
   }
+  api('/api/trending').then((tracks) => {
+    if (tracks.length) el.querySelector('.home-free').innerHTML = shelf({ title: 'En écoute complète sur Audius', tracks: tracks.slice(0, 30), collections: [] }, r)
+  }).catch(() => {})
   api('/api/home')
     .then((shelves) => { el.querySelector('.home-shelves').innerHTML = shelves.map((s) => shelf(s, r)).join('') })
     .catch(() => { el.querySelector('.home-shelves').innerHTML = failed('reload-home') })
@@ -455,11 +459,13 @@ function drawResults(el) {
   const r = refs(el)
   const body = el.querySelector('.search-body')
   const L = r({ tracks: res.songs, source: { title: `Recherche « ${query} »`, kind: 'search' } })
-  const chips = [['all', 'Tout'], ['songs', 'Titres'], ['artists', 'Artistes'], ['albums', 'Albums'], ['playlists', 'Playlists']]
+  const chips = [['all', 'Tout'], ['free', 'Écoute complète'], ['songs', 'Titres'], ['artists', 'Artistes'], ['albums', 'Albums'], ['playlists', 'Playlists']]
     .filter(([k]) => k === 'all' || res[k]?.length)
     .map(([k, label]) => `<button class="chip${filter === k ? ' on' : ''}" data-act="filter" data-f="${k}">${label}</button>`).join('')
+  const F = r({ tracks: res.free ?? [], source: { title: `Audius « ${query} »`, kind: 'search' } })
   let html = ''
   if (filter === 'all') {
+    if (res.free?.length) html += `<section class="block"><div class="block-head"><h2>En écoute complète sur Audius</h2>${res.free.length > 4 ? '<button class="link" data-act="filter" data-f="free">Tout voir</button>' : ''}</div>${res.free.slice(0, 4).map((t, i) => trackRow(t, F, i)).join('')}</section>`
     const top = res.top ?? res.artists[0] ?? null
     if (top) {
       html += `<section class="block"><h2>Meilleur résultat</h2>
@@ -473,6 +479,8 @@ function drawResults(el) {
       const list = res[k].filter((c) => c.id && c.id !== top?.id)
       if (list.length) html += `<section class="shelf"><h2>${title}</h2><div class="hscroll">${list.map((c) => colCard(c, r(c))).join('')}</div></section>`
     }
+  } else if (filter === 'free') {
+    html = `<div class="list">${(res.free ?? []).map((t, i) => trackRow(t, F, i)).join('')}</div>`
   } else if (filter === 'songs') {
     html = `<div class="list">${res.songs.map((t, i) => trackRow(t, L, i)).join('')}</div>`
   } else {
@@ -521,11 +529,6 @@ roots.settings = (el) => {
       <p>Dans Safari, touche ${I.share} <em>Partager</em>, puis <em>Sur l'écran d'accueil</em>. Zsound s'ouvre alors en plein écran et la musique continue écran verrouillé.</p>
     </div>`}
     <section class="group">
-      <p class="group-title">Qualité audio</p>
-      <label class="option"><input type="radio" name="quality" value="high"${state.quality === 'high' ? ' checked' : ''}><span><b>Haute</b><small>AAC 128 kb/s</small></span></label>
-      <label class="option"><input type="radio" name="quality" value="low"${state.quality === 'low' ? ' checked' : ''}><span><b>Économie de données</b><small>AAC 48 kb/s, idéal en 4G</small></span></label>
-    </section>
-    <section class="group">
       <p class="group-title">Lecture</p>
       <label class="option switch-row"><span><b>Lecture auto</b><small>Quand la file est finie, une radio de titres proches prend le relais.</small></span><input type="checkbox" class="switch" id="set-autoplay"${state.autoplay ? ' checked' : ''}></label>
     </section>
@@ -534,11 +537,8 @@ roots.settings = (el) => {
       <button class="option danger" data-act="clear-history">${I.clock}<span><b>Effacer l'historique d'écoute</b></span></button>
       <button class="option danger" data-act="clear-searches">${I.search}<span><b>Effacer les recherches récentes</b></span></button>
     </section>
+    <p class="version">Titres complets : Audius · Infos et pochettes : YouTube Music</p>
     <p class="version">Zsound v${P.VERSION}</p>`
-  for (const radio of el.querySelectorAll('input[name="quality"]')) radio.addEventListener('change', () => {
-    P.setQuality(radio.value)
-    toast(radio.value === 'low' ? 'Économie de données : dès le prochain titre' : 'Haute qualité : dès le prochain titre')
-  })
   el.querySelector('#set-autoplay').addEventListener('change', (e) => P.setAutoplay(e.target.checked))
 }
 

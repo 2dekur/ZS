@@ -2,7 +2,7 @@
 // the queue, shuffle/repeat, endless radio, lock-screen controls (Media Session) and the self-update check.
 // No UI here: app.js listens to the 'zs:*' events.
 
-export const VERSION = '0.0.1' // keep in step with /version.json
+export const VERSION = '0.0.2' // keep in step with /version.json
 
 export const audio = document.getElementById('audio-player')
 
@@ -21,7 +21,6 @@ export const state = {
   source: null, // { title, kind, id } where the queue came from ("Lecture depuis …")
   shuffle: store.get('zs.shuffle', false),
   repeat: store.get('zs.repeat', 'off'), // off | all | one
-  quality: store.get('zs.quality', 'high'),
   autoplay: store.get('zs.autoplay', true),
   resumeAt: 0, // position of the track restored at launch, used on the first play
 }
@@ -29,21 +28,9 @@ export const state = {
 export const current = () => state.queue[state.index] ?? null
 
 // --- streams --------------------------------------------------------------------------------------------------------
-// Resolved stream addresses, so a tap or a track change sets audio.src at once (and inside the tap, which iOS needs
-// to allow play()). Without one, /api/audio resolves from the id by itself.
-const resolved = new Map()
-const key = (t) => `${t.id}:${state.quality}`
-const fallbackSrc = (t) => `/api/audio?${new URLSearchParams({ id: t.id, q: state.quality })}`
-
-export function warm(t) {
-  if (!t || resolved.has(key(t))) return
-  const k = key(t)
-  resolved.set(k, null)
-  fetch(`/api/stream?id=${encodeURIComponent(t.id)}&q=${state.quality}`)
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j) => { if (j?.src) resolved.set(k, j.src); else resolved.delete(k) })
-    .catch(() => resolved.delete(k))
-}
+// Songs found on Audius play from their own address. Any other song goes through /api/audio, which looks for the
+// artist's own upload and redirects to it. Either way src is known at once, inside the tap, as iOS needs for play().
+const srcOf = (t) => `/api/audio?${new URLSearchParams(t.id.startsWith('au:') ? { id: t.id } : { title: t.title, artist: t.artist, d: t.duration || 0 })}`
 
 // --- queue ----------------------------------------------------------------------------------------------------------
 function shuffled(list) {
@@ -77,12 +64,11 @@ export function playAt(i, { autoplay = true, at = 0 } = {}) {
   if (i < 0 || i >= state.queue.length) return
   state.index = i
   const t = current()
-  audio.src = resolved.get(key(t)) || fallbackSrc(t)
+  audio.src = srcOf(t)
   if (at) audio.addEventListener('loadedmetadata', () => { audio.currentTime = at }, { once: true })
   // A source that fails to load rejects with NotSupportedError: the 'error' listener handles it, no message here.
   if (autoplay) audio.play().catch((e) => { if (e.name !== 'AbortError' && e.name !== 'NotSupportedError') emit('error', 'Lecture impossible pour ce titre.') })
   setSession(t)
-  warm(state.queue[i + 1]) // next song ready before this one ends, even with the screen locked
   topUpRadio()
   emit('track', t)
   emit('queue')
@@ -92,7 +78,6 @@ export function playAt(i, { autoplay = true, at = 0 } = {}) {
 export function playNext(t) {
   if (!current()) return playList([t], 0)
   state.queue.splice(state.index + 1, 0, t)
-  warm(t)
   emit('queue')
 }
 
@@ -141,7 +126,6 @@ export function setShuffle(on) {
     state.order = null
     state.index = Math.max(0, state.queue.findIndex((t) => t.id === cur?.id))
   }
-  warm(state.queue[state.index + 1])
   emit('queue')
 }
 
@@ -160,7 +144,8 @@ function topUpRadio(playNow = false) {
   if (!playNow && state.queue.length - state.index > 2) return
   if (radioFor === t.id) return
   radioFor = t.id
-  fetch(`/api/radio?id=${encodeURIComponent(t.id)}`)
+  // Only songs that can play: a YouTube Music radio would mostly be silent.
+  fetch(t.id.startsWith('au:') ? `/api/radio?id=${encodeURIComponent(t.id)}` : '/api/trending')
     .then((r) => (r.ok ? r.json() : []))
     .then((list) => {
       const have = new Set(state.queue.map((x) => x.id))
@@ -168,7 +153,6 @@ function topUpRadio(playNow = false) {
       if (!add.length) return
       state.queue.push(...add)
       emit('queue')
-      warm(state.queue[state.index + 1])
       if (playNow) playAt(state.index + 1)
     })
     .catch(() => { radioFor = null })
@@ -186,7 +170,7 @@ audio.addEventListener('ended', () => {
   if (state.repeat === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); return }
   next()
 })
-// One bad song is skipped. Two in a row means the server is being refused: stop there, or the whole queue flies past.
+// One missing song is skipped. Two in a row: stop there, or the whole queue flies past.
 let failures = 0
 audio.addEventListener('playing', () => { failures = 0 })
 audio.addEventListener('error', () => {
@@ -194,9 +178,9 @@ audio.addEventListener('error', () => {
   if (++failures >= 2) {
     failures = 0
     emit('playing', false)
-    return emit('error', 'YouTube refuse la lecture depuis le serveur.')
+    return emit('error', 'Titres absents d’Audius : lecture arrêtée.')
   }
-  emit('error', 'Titre indisponible, passage au suivant.')
+  emit('error', 'Titre absent d’Audius, passage au suivant.')
   setTimeout(next, 800)
 })
 for (const ev of ['play', 'pause']) audio.addEventListener(ev, () => {
@@ -239,7 +223,6 @@ if ('mediaSession' in navigator) {
 }
 
 // --- settings -------------------------------------------------------------------------------------------------------
-export function setQuality(q) { state.quality = q; store.set('zs.quality', q) }
 export function setAutoplay(v) { state.autoplay = v; store.set('zs.autoplay', v); if (v) topUpRadio() }
 
 // --- session: restored at launch and after a self-update ------------------------------------------------------------

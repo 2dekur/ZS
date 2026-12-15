@@ -1,41 +1,15 @@
-import { resolveStream, isGoogleVideo, VIDEO_ID, lastResolveError } from '../_lib/yt.js'
+import { AUDIUS_ID, match, streamUrl } from '../_lib/audius.js'
 
-const UA = {
-  IOS_PRODUCER: 'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-  VISIONOS: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
-  ANDROID_VR: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
-}
-const PASS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag']
-
-function upstream(url, range) {
-  const headers = { 'User-Agent': UA[new URL(url).searchParams.get('c')] ?? UA.IOS_PRODUCER }
-  if (range) headers.Range = range // only the Range of the phone goes on, never its IP, cookies or UA
-  return fetch(url, { headers })
-}
-
-// GET /api/audio?id=…&q=…&u=… : relays the audio bytes with Range support, streamed, nothing buffered.
+// GET /api/audio?id=au:…  or  ?title=…&artist=…&d=… : sends the <audio> tag to the MP3 of that song.
+// A redirect, not a relay: the phone downloads straight from Audius, which answers Range requests (206) as iOS needs.
 export async function onRequestGet({ request }) {
   const p = new URL(request.url).searchParams
-  const id = p.get('id') ?? ''
-  const range = request.headers.get('Range')
-  let url = p.get('u') ?? ''
-  if (!VIDEO_ID.test(id)) return new Response('bad id', { status: 400 })
-  if (url && !isGoogleVideo(url)) return new Response('bad url', { status: 400 })
-
-  let res = url ? await upstream(url, range) : null
-  // Link missing or expired (~6 h): resolve again from the id, once.
-  if (!res || res.status === 403 || res.status === 410) {
-    const f = await resolveStream(id, p.get('q') === 'low' ? 'low' : 'high').catch(() => null)
-    res = f ? await upstream(f.url, range) : null
+  let id = p.get('id') ?? ''
+  if (!AUDIUS_ID.test(id)) {
+    const song = { title: (p.get('title') ?? '').slice(0, 200), artist: (p.get('artist') ?? '').slice(0, 200), duration: Number(p.get('d')) || 0 }
+    if (!song.title || !song.artist) return new Response('bad request', { status: 400 })
+    try { id = await match(song) } catch (e) { return new Response(e.message, { status: 502 }) }
+    if (!id) return new Response('not on Audius', { status: 404 })
   }
-  if (!res) return new Response(`unplayable: ${lastResolveError}`, { status: 404 })
-  if (!res.ok) return new Response(`upstream ${res.status}`, { status: 502 })
-
-  const headers = new Headers({ 'Cache-Control': 'private, max-age=3600' })
-  for (const h of PASS) {
-    const v = res.headers.get(h)
-    if (v) headers.set(h, v)
-  }
-  if (!headers.has('accept-ranges')) headers.set('Accept-Ranges', 'bytes')
-  return new Response(res.body, { status: res.status, headers })
+  return new Response(null, { status: 302, headers: { Location: streamUrl(id), 'Cache-Control': 'no-store' } })
 }

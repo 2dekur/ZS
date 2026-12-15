@@ -6,7 +6,6 @@ const MUSIC = 'https://music.youtube.com/youtubei/v1/'
 const SONGS_ONLY = 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D'
 const WEB = { clientName: 'WEB_REMIX', clientVersion: '1.20260707.12.00', hl: 'fr', gl: 'FR' }
 // shortcut: visitor id lives per isolate only, re-fetched on cold start; move to KV if YouTube starts rate-limiting it.
-let visitorData = null
 
 const call = (endpoint, body) => callQuery(endpoint, body, '')
 
@@ -22,13 +21,7 @@ async function callQuery(endpoint, body, query) {
   })
   if (!res.ok) throw new Error(`InnerTube ${endpoint} HTTP ${res.status}`)
   const j = await res.json()
-  if (j?.responseContext?.visitorData) visitorData = j.responseContext.visitorData
   return j
-}
-
-async function ensureVisitor() {
-  if (!visitorData) await call('music/get_search_suggestions', { input: 'a' }).catch(() => null)
-  return visitorData
 }
 
 const runs = (t) => t?.runs ?? []
@@ -280,94 +273,6 @@ export async function radio(videoId, playlistId = `RDAMVM${videoId}`) {
   const tabs = j.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs ?? []
   const items = tabs[0]?.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents ?? []
   return items.map((c) => parsePanelItem(c.playlistPanelVideoRenderer)).filter(Boolean).filter((t) => t.id !== videoId || playlistId.startsWith('RDEM'))
-}
-
-// --- streams (from zsengine.ts). IOS_PRODUCER serves AAC 139/140, which Safari plays natively; the other two are
-// backups that mostly serve Opus. None needs a PO token or the JS player.
-const IOS_PRODUCER = {
-  id: 92,
-  client: {
-    clientName: 'IOS_PRODUCER', clientVersion: '0.147.945', deviceMake: 'Apple', deviceModel: 'iPhone16,2',
-    userAgent: 'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-    osName: 'iPhone', osVersion: '18.3.2.22D82',
-  },
-}
-const VISIONOS = {
-  id: 101,
-  client: {
-    clientName: 'VISIONOS', clientVersion: '1.02', deviceMake: 'Apple', deviceModel: 'RealityDevice17,1',
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
-    osName: 'visionOS', osVersion: '26.5.23O471',
-  },
-}
-const ANDROID_VR = {
-  id: 28,
-  client: {
-    clientName: 'ANDROID_VR', clientVersion: '1.65.10', deviceMake: 'Oculus', deviceModel: 'Quest 3', androidSdkVersion: 32,
-    userAgent: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
-    osName: 'Android', osVersion: '12L',
-  },
-}
-
-async function player(c, videoId, visitor) {
-  const headers = {
-    'Content-Type': 'application/json',
-    'User-Agent': c.client.userAgent,
-    'X-YouTube-Client-Name': String(c.id),
-    'X-YouTube-Client-Version': String(c.client.clientVersion),
-    Origin: 'https://www.youtube.com',
-  }
-  if (visitor) headers['X-Goog-Visitor-Id'] = visitor
-  const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      context: { client: { ...c.client, hl: WEB.hl, gl: WEB.gl, ...(visitor ? { visitorData: visitor } : {}) } },
-      videoId,
-      contentCheckOk: true,
-      racyCheckOk: true,
-    }),
-  })
-  if (!res.ok) throw new Error(`player ${c.client.clientName} HTTP ${res.status}`)
-  const j = await res.json()
-  if (j?.playabilityStatus?.status !== 'OK') throw new Error(`player ${c.client.clientName} ${j?.playabilityStatus?.status}`)
-  return (j.streamingData?.adaptiveFormats ?? [])
-    .filter((f) => f.url && String(f.mimeType ?? '').startsWith('audio/'))
-    .map((f) => ({ itag: Number(f.itag), url: f.url, mime: String(f.mimeType).split(';')[0], ua: c.client.userAgent }))
-}
-
-// Itags in order of preference per quality: AAC first (every iPhone), Opus only if no AAC came back.
-const PREFS = { high: [140, 251, 250, 139, 249], low: [139, 249, 250, 140, 251] }
-
-// Why the last resolve failed (per client), so /api/stream can say it instead of a bare "unplayable".
-export let lastResolveError = ''
-
-export async function resolveStream(videoId, quality = 'high') {
-  // The backups are for a client with no audio formats. LOGIN_REQUIRED is YouTube's bot check refusing this server:
-  // take the no, do not go looking for a client or an exit IP that gets past it.
-  const why = []
-  let formats = []
-  for (const c of [IOS_PRODUCER, VISIONOS, ANDROID_VR]) {
-    const visitor = c === IOS_PRODUCER ? undefined : await ensureVisitor()
-    formats = await player(c, videoId, visitor).catch((e) => (why.push(e.message), []))
-    if (formats.length || why.at(-1)?.includes('LOGIN_REQUIRED')) break
-  }
-  lastResolveError = formats.length ? '' : why.join('; ')
-  for (const itag of PREFS[quality] ?? PREFS.high) {
-    const f = formats.find((x) => x.itag === itag)
-    if (f) return f
-  }
-  return formats[0] ?? null
-}
-
-// Only YouTube's own media hosts may go through the audio relay, so it is not an open proxy.
-export function isGoogleVideo(u) {
-  try {
-    const url = new URL(u)
-    return url.protocol === 'https:' && /^[a-z0-9-]+\.googlevideo\.com$/.test(url.hostname)
-  } catch {
-    return false
-  }
 }
 
 export const VIDEO_ID = /^[\w-]{11}$/

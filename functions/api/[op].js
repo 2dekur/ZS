@@ -1,8 +1,9 @@
 import * as yt from '../_lib/yt.js'
+import { AUDIUS_ID, related, trending } from '../_lib/audius.js'
 
 const ID = /^[\w-]{2,80}$/
 const PARAMS = /^[\w%=+/-]{4,400}$/
-// GET /api/<op>?… : the browse pages. search, stream and audio have their own files, which take precedence.
+// GET /api/<op>?… : the browse pages. search and audio have their own files, which take precedence.
 // Each entry: [validate the query, load, seconds the phone may cache it].
 const OPS = {
   home: [() => true, () => yt.home(), 1200],
@@ -17,10 +18,11 @@ const OPS = {
   browse: [(p) => /^(MPRE|VL|OLAK|PL|RD)[\w-]+$/.test(p.get('id') ?? ''), (p) => yt.collection(p.get('id')), 1800],
   artist: [(p) => /^UC[\w-]{10,40}$/.test(p.get('id') ?? ''), (p) => yt.artist(p.get('id')), 1800],
   radio: [
-    (p) => yt.VIDEO_ID.test(p.get('id') ?? '') && (!p.get('list') || ID.test(p.get('list'))),
-    (p) => yt.radio(p.get('id'), p.get('list') || undefined),
+    (p) => AUDIUS_ID.test(p.get('id') ?? '') || yt.VIDEO_ID.test(p.get('id') ?? '') && (!p.get('list') || ID.test(p.get('list'))),
+    (p) => (AUDIUS_ID.test(p.get('id')) ? related(p.get('id')) : yt.radio(p.get('id'), p.get('list') || undefined)),
     600,
   ],
+  trending: [() => true, () => trending(), 1800],
   suggest: [(p) => (p.get('q') ?? '').trim().length > 0, (p) => yt.suggestions(p.get('q').trim().slice(0, 100)), 3600],
 }
 
