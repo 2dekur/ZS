@@ -127,7 +127,7 @@ body.has-track .page { padding-bottom: calc(var(--dock) + var(--mini-h) + 8px); 
 .list { padding-top: 6px; }
 
 .hscroll {
-  display: flex; gap: 12px; overflow-x: auto; padding: 0 16px;
+  display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 0 16px;
   scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none;
 }
 .hscroll::-webkit-scrollbar { display: none; }
