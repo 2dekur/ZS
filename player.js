@@ -79,7 +79,7 @@ export function playAt(i, { autoplay = true, at = 0 } = {}) {
   const t = current()
   audio.src = resolved.get(key(t)) || fallbackSrc(t)
   if (at) audio.addEventListener('loadedmetadata', () => { audio.currentTime = at }, { once: true })
-  // A source that fails to load rejects with NotSupportedError: the 'error' listener retries it, no message here.
+  // A source that fails to load rejects with NotSupportedError: the 'error' listener handles it, no message here.
   if (autoplay) audio.play().catch((e) => { if (e.name !== 'AbortError' && e.name !== 'NotSupportedError') emit('error', 'Lecture impossible pour ce titre.') })
   setSession(t)
   warm(state.queue[i + 1]) // next song ready before this one ends, even with the screen locked
@@ -186,23 +186,15 @@ audio.addEventListener('ended', () => {
   if (state.repeat === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); return }
   next()
 })
-// YouTube refuses about half of the server's exit IPs, and each new request leaves from another one:
-// a few quick fresh tries (~0.3 s each) almost always land on one that works. Reset once sound comes out.
-const MAX_TRIES = 5
-let tries = { track: null, n: 0 }
-audio.addEventListener('playing', () => { tries.n = 0 })
+// One bad song is skipped. Two in a row means the server is being refused: stop there, or the whole queue flies past.
+let failures = 0
+audio.addEventListener('playing', () => { failures = 0 })
 audio.addEventListener('error', () => {
-  const t = current()
-  if (!t || !audio.getAttribute('src')) return
-  if (tries.track !== t) tries = { track: t, n: 0 }
-  if (tries.n < MAX_TRIES) {
-    tries.n++
-    const at = audio.currentTime
-    resolved.delete(key(t))
-    audio.src = `${fallbackSrc(t)}&try=${tries.n}`
-    if (at) audio.addEventListener('loadedmetadata', () => { audio.currentTime = at }, { once: true })
-    audio.play().catch(() => {})
-    return
+  if (!current() || !audio.getAttribute('src')) return
+  if (++failures >= 2) {
+    failures = 0
+    emit('playing', false)
+    return emit('error', 'YouTube refuse la lecture depuis le serveur.')
   }
   emit('error', 'Titre indisponible, passage au suivant.')
   setTimeout(next, 800)

@@ -343,16 +343,14 @@ const PREFS = { high: [140, 251, 250, 139, 249], low: [139, 249, 250, 140, 251] 
 export let lastResolveError = ''
 
 export async function resolveStream(videoId, quality = 'high') {
-  // Some Cloudflare exits get a refusal from one client and not another: try each, then each again with a visitor id.
+  // The backups are for a client with no audio formats. LOGIN_REQUIRED is YouTube's bot check refusing this server:
+  // take the no, do not go looking for a client or an exit IP that gets past it.
   const why = []
   let formats = []
-  for (const withVisitor of [false, true]) {
-    const visitor = withVisitor ? await ensureVisitor() : undefined
-    for (const c of [IOS_PRODUCER, ANDROID_VR, VISIONOS]) {
-      formats = await player(c, videoId, visitor).catch((e) => (why.push(e.message), []))
-      if (formats.length) break
-    }
-    if (formats.length) break
+  for (const c of [IOS_PRODUCER, VISIONOS, ANDROID_VR]) {
+    const visitor = c === IOS_PRODUCER ? undefined : await ensureVisitor()
+    formats = await player(c, videoId, visitor).catch((e) => (why.push(e.message), []))
+    if (formats.length || why.at(-1)?.includes('LOGIN_REQUIRED')) break
   }
   lastResolveError = formats.length ? '' : why.join('; ')
   for (const itag of PREFS[quality] ?? PREFS.high) {
