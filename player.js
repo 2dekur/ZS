@@ -28,9 +28,36 @@ export const state = {
 export const current = () => state.queue[state.index] ?? null
 
 // --- streams --------------------------------------------------------------------------------------------------------
-// Songs found on Audius play from their own address. Any other song goes through /api/audio, which looks for the
+// Songs found on Audius play from Audius's own address. Any other song goes through /api/audio, which looks for the
 // artist's own upload and redirects to it. Either way src is known at once, inside the tap, as iOS needs for play().
-const srcOf = (t) => `/api/audio?${new URLSearchParams(t.id.startsWith('au:') ? { id: t.id } : { title: t.title, artist: t.artist, d: t.duration || 0 })}`
+const found = new Map() // song id -> its Audius id, or null when the artist did not put it there
+const streamOf = (id) => `https://api.audius.co/v1/tracks/${id.slice(3)}/stream?app_name=web-player`
+const songOf = (t) => new URLSearchParams({ title: t.title, artist: t.artist, d: t.duration || 0 })
+const srcOf = (t) => {
+  const id = t.id.startsWith('au:') ? t.id : found.get(t.id)
+  return id ? streamOf(id) : `/api/audio?${songOf(t)}`
+}
+
+// Past 75 % of a song, find the next one that can play. A missing song would leave a silence, and iOS puts a locked
+// app to sleep as soon as it goes silent: next() steps over the ones found missing here.
+let preparedFor = null
+async function prepareNext() {
+  const from = current()
+  if (!from || preparedFor === from) return
+  preparedFor = from
+  for (const t of state.queue.slice(state.index + 1, state.index + 11)) {
+    if (t.id.startsWith('au:') || found.get(t.id)) return
+    if (found.has(t.id)) continue
+    try {
+      const r = await fetch(`/api/match?${songOf(t)}`)
+      if (!r.ok) return
+      const { id } = await r.json()
+      found.set(t.id, id)
+      if (id) return
+    } catch { return } // offline: next() tries the song as it is
+  }
+  if (current() === from) topUpRadio({ force: true })
+}
 
 // --- queue ----------------------------------------------------------------------------------------------------------
 function shuffled(list) {
@@ -68,6 +95,7 @@ export function playAt(i, { autoplay = true, at = 0 } = {}) {
   if (at) audio.addEventListener('loadedmetadata', () => { audio.currentTime = at }, { once: true })
   // A source that fails to load rejects with NotSupportedError: the 'error' listener handles it, no message here.
   if (autoplay) audio.play().catch((e) => { if (e.name !== 'AbortError' && e.name !== 'NotSupportedError') emit('error', 'Lecture impossible pour ce titre.') })
+  emit('loading', autoplay)
   setSession(t)
   topUpRadio()
   emit('track', t)
@@ -95,11 +123,18 @@ export function removeAt(i) {
 }
 
 export function next() {
-  if (state.index + 1 < state.queue.length) return playAt(state.index + 1)
+  let i = state.index + 1
+  while (i < state.queue.length && found.get(state.queue[i].id) === null) i++
+  if (i < state.queue.length) return playAt(i)
   if (state.repeat === 'all' && state.queue.length) return playAt(0)
-  if (state.autoplay && current()) return topUpRadio(true)
+  if (state.autoplay && state.repeat === 'off' && current()) return topUpRadio({ playNow: true })
+  stop()
+}
+
+function stop() {
   audio.pause()
   audio.currentTime = 0
+  showPlaying()
 }
 
 export function prev() {
@@ -110,6 +145,7 @@ export function prev() {
 export function toggle() {
   if (!current()) return
   if (!audio.getAttribute('src')) { playAt(state.index, { at: state.resumeAt }); state.resumeAt = 0; return }
+  if (audio.error) return playAt(state.index) // play after "Flux indisponible": try again
   audio.paused ? audio.play().catch(() => {}) : audio.pause()
 }
 
@@ -138,24 +174,30 @@ export function cycleRepeat() {
 // Endless listening: when the queue runs out, the radio of the last song follows. Fetched two songs ahead, so
 // the lock screen never waits on the network.
 let radioFor = null
-function topUpRadio(playNow = false) {
+let radioLoading = false
+let playWhenLoaded = false
+function topUpRadio({ playNow = false, force = false } = {}) {
   const t = current()
   if (!t || !state.autoplay || state.repeat !== 'off') return
-  if (!playNow && state.queue.length - state.index > 2) return
-  if (radioFor === t.id) return
+  if (!playNow && !force && state.queue.length - state.index > 2) return
+  if (playNow) playWhenLoaded = true
+  if (radioLoading) return // its answer is coming, and starts the music if the song ended meanwhile
+  if (radioFor === t.id) { if (playNow) { playWhenLoaded = false; stop() } return }
   radioFor = t.id
+  radioLoading = true
   // Only songs that can play: a YouTube Music radio would mostly be silent.
   fetch(t.id.startsWith('au:') ? `/api/radio?id=${encodeURIComponent(t.id)}` : '/api/trending')
     .then((r) => (r.ok ? r.json() : []))
     .then((list) => {
       const have = new Set(state.queue.map((x) => x.id))
       const add = list.filter((x) => !have.has(x.id)).slice(0, 25)
-      if (!add.length) return
+      const first = state.queue.length
       state.queue.push(...add)
       emit('queue')
-      if (playNow) playAt(state.index + 1)
+      if (playWhenLoaded) add.length ? playAt(first) : stop()
     })
-    .catch(() => { radioFor = null })
+    .catch(() => { radioFor = null; if (playWhenLoaded) stop() })
+    .finally(() => { radioLoading = false; playWhenLoaded = false })
 }
 
 /** Starts a song's radio (or an artist radio with `list`, an RDEM… playlist). */
@@ -170,24 +212,45 @@ audio.addEventListener('ended', () => {
   if (state.repeat === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); return }
   next()
 })
-// One missing song is skipped. Two in a row: stop there, or the whole queue flies past.
-let failures = 0
-audio.addEventListener('playing', () => { failures = 0 })
+// One unavailable song is skipped, at once: a locked iPhone does not run a delayed next(). Two in a row stop the
+// music, or the whole queue would fly past.
+let consecutiveErrors = 0
+let refreshed = null // the song whose link was already renewed once
+audio.addEventListener('playing', () => { consecutiveErrors = 0; emit('loading', false) })
+audio.addEventListener('waiting', () => emit('loading', true))
 audio.addEventListener('error', () => {
-  if (!current() || !audio.getAttribute('src')) return
-  if (++failures >= 2) {
-    failures = 0
-    emit('playing', false)
-    return emit('error', 'Titres absents d’Audius : lecture arrêtée.')
+  const t = current()
+  if (!t || !audio.getAttribute('src')) return
+  // Audius links last 5 minutes: when one dies in the middle of a song, carry on from there with a new one.
+  if (audio.currentTime > 1 && refreshed !== t) {
+    refreshed = t
+    return playAt(state.index, { at: audio.currentTime })
   }
-  emit('error', 'Titre absent d’Audius, passage au suivant.')
-  setTimeout(next, 800)
+  if (++consecutiveErrors >= 2) {
+    consecutiveErrors = 0
+    showPlaying()
+    return emit('error', 'Flux indisponible')
+  }
+  emit('error', 'Titre absent d’Audius, passage au suivant')
+  next()
 })
-for (const ev of ['play', 'pause']) audio.addEventListener(ev, () => {
-  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing'
+audio.addEventListener('timeupdate', () => { if (audio.currentTime > audio.duration * 0.75) prepareNext() })
+
+function showPlaying() {
+  const playing = !audio.paused && !audio.error
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
   setPosition()
-  emit('playing', !audio.paused)
-  if (ev === 'pause') { saveSession(); if (pendingReload) location.reload() }
+  emit('playing', playing)
+  if (!playing) emit('loading', false)
+}
+audio.addEventListener('play', showPlaying)
+audio.addEventListener('pause', () => {
+  // The end of a song also fires 'pause'. The next one is about to start: telling iOS "paused" there, or reloading
+  // for an update, ends the music on a locked phone.
+  if (audio.ended) return
+  showPlaying()
+  saveSession()
+  if (pendingReload && !document.hidden) location.reload()
 })
 audio.addEventListener('durationchange', setPosition)
 audio.addEventListener('seeked', setPosition)
@@ -212,7 +275,7 @@ function setPosition() {
 
 if ('mediaSession' in navigator) {
   const handle = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn) } catch { /* unsupported */ } }
-  handle('play', () => (audio.getAttribute('src') ? audio.play() : toggle()))
+  handle('play', () => { if (audio.paused) toggle() })
   handle('pause', () => audio.pause())
   handle('previoustrack', prev)
   handle('nexttrack', next)

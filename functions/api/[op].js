@@ -1,5 +1,5 @@
 import * as yt from '../_lib/yt.js'
-import { AUDIUS_ID, related, trending } from '../_lib/audius.js'
+import { AUDIUS_ID, match, related, trending } from '../_lib/audius.js'
 
 const ID = /^[\w-]{2,80}$/
 const PARAMS = /^[\w%=+/-]{4,400}$/
@@ -21,6 +21,12 @@ const OPS = {
     (p) => AUDIUS_ID.test(p.get('id') ?? '') || yt.VIDEO_ID.test(p.get('id') ?? '') && (!p.get('list') || ID.test(p.get('list'))),
     (p) => (AUDIUS_ID.test(p.get('id')) ? related(p.get('id')) : yt.radio(p.get('id'), p.get('list') || undefined)),
     600,
+  ],
+  // Whether a song can play, asked ahead of time so the queue steps over the missing ones.
+  match: [
+    (p) => !!p.get('title') && !!p.get('artist'),
+    async (p) => ({ id: await match({ title: p.get('title').slice(0, 200), artist: p.get('artist').slice(0, 200), duration: Number(p.get('d')) || 0 }) }),
+    86400,
   ],
   trending: [() => true, () => trending(), 1800],
   suggest: [(p) => (p.get('q') ?? '').trim().length > 0, (p) => yt.suggestions(p.get('q').trim().slice(0, 100)), 3600],

@@ -352,7 +352,7 @@ roots.search = (el) => {
   el.innerHTML = `
     <header class="hero-title"><h1>Recherche</h1></header>
     <form class="searchbar" id="search-form" role="search">
-      <label class="field">${I.search}<input id="q" type="search" placeholder="Que veux-tu écouter ?" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
+      <label class="field">${I.search}<input id="q" type="search" placeholder="Que veux-tu écouter ?" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" class="clear" id="q-clear" aria-label="Effacer le texte">${I.close}</button></label>
       <button type="button" class="cancel" id="q-cancel">Annuler</button>
     </form>
     <div class="search-body"></div>`
@@ -364,13 +364,14 @@ roots.search = (el) => {
     clearTimeout(t)
     const v = input.value.trim()
     if (!v) return searchIdle(el)
-    t = setTimeout(() => suggest(el, v), 180)
+    t = setTimeout(() => suggest(el, v), 300)
   })
   el.querySelector('#search-form').addEventListener('submit', (e) => {
     e.preventDefault()
     runSearch(el, input.value)
     input.blur()
   })
+  el.querySelector('#q-clear').addEventListener('click', (e) => { e.preventDefault(); clearTimeout(t); input.value = ''; searchIdle(el); input.focus() })
   el.querySelector('#q-cancel').addEventListener('click', () => { input.value = ''; input.blur(); el.classList.remove('typing'); searchIdle(el) })
   searchIdle(el)
 }
@@ -943,6 +944,8 @@ on('playing', (playing) => {
     b.setAttribute('aria-label', playing ? 'Pause' : 'Lecture')
   }
 })
+
+on('loading', (loading) => { for (const b of document.querySelectorAll('.play-btn')) b.classList.toggle('loading', loading) })
 
 // --- progress (drawn only while the app is on screen) ---------------------------------------------------------------
 let seeking = false

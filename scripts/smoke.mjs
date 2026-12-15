@@ -49,6 +49,8 @@ assert.ok((await json(`/api/browse?id=${res.albums[0].id}`)).tracks.length > 0, 
 assert.ok((await json(`/api/artist?id=${res.artists[0].id}`)).topSongs.length > 0, 'artist top songs')
 assert.ok((await json(`/api/radio?id=${tracks[0].id}`)).length > 0, 'radio')
 assert.ok((await json(`/api/radio?id=${trend[0].id}`)).length > 0, 'Audius radio')
+assert.match((await json('/api/match?title=A%20Moment%20Apart&artist=ODESZA&d=234')).id, /^au:/)
+assert.equal((await json('/api/match?title=Tchikita&artist=Jul')).id, null)
 assert.ok((await json('/api/suggest?q=daft')).length > 0, 'suggestions')
 
 assert.equal((await get('/api/audio?id=au:..%2Fx')).status, 400, 'audio id checked')
