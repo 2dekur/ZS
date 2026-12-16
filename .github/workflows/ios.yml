@@ -1,0 +1,26 @@
+# Builds the unsigned .ipa to sideload (Sideloadly or AltStore signs it with the owner's Apple ID). No Xcode project:
+# the two Swift files are compiled straight into the app bundle.
+name: iOS app
+on:
+  push:
+    branches: [ios-app]
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the search parser
+        run: swiftc ios/YouTube.swift ios/check/main.swift -o parser-check && ./parser-check
+      - name: Build the app
+        run: |
+          mkdir -p Payload/Zsound.app
+          xcrun -sdk iphoneos swiftc -target arm64-apple-ios16.0 -parse-as-library -O ios/YouTube.swift ios/App.swift -o Payload/Zsound.app/Zsound
+          cp ios/Info.plist Payload/Zsound.app/
+          codesign --force --sign - Payload/Zsound.app
+          zip -qr Zsound.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zsound-ipa
+          path: Zsound.ipa
