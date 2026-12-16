@@ -229,7 +229,7 @@ declare global {
       /** A song's current details from YouTube Music (all artists), to refresh saved copies. */
       trackInfo: (id: string) => Promise<Track | null>
       songOf: (id: string) => Promise<Track | null>
-      clipOf: (id: string) => Promise<string | null>
+      clipOf: (id: string, known?: string) => Promise<string | null>
       /** Release smoke test only (ZSOUND_SMOKE=1): makes the engine's network fail. Rejects in a normal run. */
       testOffline: (on: boolean) => Promise<void>
       download: (tracks: Track[], q: Quality) => void

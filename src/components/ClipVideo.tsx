@@ -1,5 +1,5 @@
 // The picture of a music video. Its sound plays on the normal player (volume, EQ, seek bar…): this muted video follows it.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import * as engine from '../audio/engine'
 import { hideClip } from '../audio/controller'
@@ -14,6 +14,7 @@ const sizeName = (w: number, h: number) => {
 
 export default function ClipVideo({ id }: { id: string }) {
   const ref = useRef<HTMLVideoElement>(null)
+  const [ratio, setRatio] = useState(16 / 9) // the box takes the video's own shape (4:3, vertical…), same height
   const toast = useSetAtom(showToastAtom)
   const setSize = useSetAtom(clipSizeAtom)
   const max = useAtomValue(settingsAtom).videoQuality ?? 0
@@ -38,7 +39,7 @@ export default function ClipVideo({ id }: { id: string }) {
       } else v.playbackRate = a.playbackRate * (Math.abs(gap) > 0.04 ? 1 + Math.max(-0.25, Math.min(0.25, gap)) : 1)
     }
     v.src = src
-    const onSeek = () => { jumped = 0; setSize(sizeName(v.videoWidth, v.videoHeight)); sync() }
+    const onSeek = () => { jumped = 0; setSize(sizeName(v.videoWidth, v.videoHeight)); setRatio(v.videoWidth / v.videoHeight); sync() }
     const types = ['timeupdate', 'playing', 'pause', 'waiting'] as const
     for (const type of types) engine.events.addEventListener(type, sync)
     v.addEventListener('loadedmetadata', onSeek)
@@ -60,7 +61,8 @@ export default function ClipVideo({ id }: { id: string }) {
       playsInline
       disablePictureInPicture
       onError={() => { if (ref.current?.getAttribute('src')) { toast(t('np.clipFailed')); hideClip() } }}
-      className="cover-in w-full h-full object-contain bg-black rounded-2xl shadow-2xl"
+      style={{ aspectRatio: ratio, width: `min(92vw, calc((100vh - 19rem) * ${ratio}))` }}
+      className="cover-in object-contain bg-black rounded-2xl shadow-2xl"
     />
   )
 }

@@ -36,18 +36,18 @@ export default function NowPlaying() {
   // Does this song have a music video? Asked only here, when it can be shown.
   const [found, setFound] = useState<{ track: string; clip: string | null } | null>(null)
   const id = open ? track?.id : undefined
-  const known = track?.clip ?? (track?.video ? track.id : null)
+  const known = track?.clip ?? (track?.video ? track.id : undefined)
   useEffect(() => {
     if (!id) return
-    if (known) return setFound({ track: id, clip: known })
     let live = true
-    void window.zsound.clipOf(id).then((c) => { if (live) setFound({ track: id, clip: c }) })
+    void window.zsound.clipOf(id, known).then((c) => { if (live) setFound({ track: id, clip: c }) })
     return () => { live = false }
   }, [id, known])
   const available = found && found.track === id ? found.clip : null
 
   if (!open || !track) return null
-  const width = clip ? 'w-[min(88vw,calc(66vh*16/9))]' : 'w-[min(52vh,34vw)]'
+  // With a video: all the height the title and the buttons (19rem) leave, so they are never pushed off the screen.
+  const width = clip ? 'w-[min(92vw,calc((100vh-19rem)*16/9))]' : 'w-[min(52vh,34vw)]'
   return (
     <div className="fixed inset-0 z-[60] overflow-hidden bg-zs-bg text-zs-text select-none fade-in" role="dialog" aria-label={t('np.open')}>
       <div className="np-backdrop" style={{ backgroundImage: `url("${sized(track.thumbnail, 120)}")` }} />
@@ -87,10 +87,10 @@ export default function NowPlaying() {
         {!clip && <TranslateMenu />}
       </div>
 
-      <div className={`relative h-full grid items-center ${clip ? 'grid-cols-1 px-[4vw] pt-[8vh] pb-[3vh]' : only ? 'grid-cols-1 px-[14vw] py-[6vh]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-16 px-[6vw] py-[8vh]'}`}>
+      <div className={`relative h-full grid items-center ${clip ? 'grid-cols-1 px-[4vw] pt-[4.5rem] pb-6' : only ? 'grid-cols-1 px-[14vw] py-[6vh]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-16 px-[6vw] py-[8vh]'}`}>
         <div className={`flex flex-col items-center min-w-0 ${clip ? 'gap-4' : 'gap-7'} ${only ? 'hidden' : ''}`}>
           {clip
-            ? <div className={`${width} aspect-video`}><ClipVideo key={clip} id={clip} /></div>
+            ? <ClipVideo key={clip} id={clip} />
             : <Cover key={track.id} src={track.thumbnail} size={1080} className={`cover-in ${width} aspect-square shadow-2xl`} rounded="rounded-3xl" />}
           <div className={`${width} min-w-0`}>
             <div className="flex items-center gap-3">
@@ -105,7 +105,7 @@ export default function NowPlaying() {
             <div className="mt-4"><Seekbar /></div>
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 mt-3">
               <EngineMenu />
-              <div className="flex items-center gap-5">
+              <div className="flex items-center gap-3">
                 <IconBtn title={t('player.prev')} onClick={previous} className="w-12 h-12">
                   <SkipBack className="w-7 h-7" fill="currentColor" />
                 </IconBtn>

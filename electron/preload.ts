@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('zsound', {
   online: () => ipcRenderer.invoke('net:online'),
   trackInfo: (id: string) => ipcRenderer.invoke('ytm:trackInfo', id),
   songOf: (id: string) => ipcRenderer.invoke('ytm:songOf', id),
-  clipOf: (id: string) => ipcRenderer.invoke('ytm:clipOf', id),
+  clipOf: (id: string, known?: string) => ipcRenderer.invoke('ytm:clipOf', id, known),
   testOffline: (on: boolean) => ipcRenderer.invoke('test:offline', on),
   download: (tracks: object[], q: string) => ipcRenderer.send('offline:download', tracks, q),
   removeDownload: (id: string) => ipcRenderer.send('offline:remove', id),

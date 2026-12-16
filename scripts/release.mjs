@@ -65,7 +65,7 @@ console.log(`ok: ${assets.map((a) => path.basename(a)).join(', ')}`)
 if (dry) { console.log('\nDRY RUN OK: everything passed, nothing published.'); process.exit(0) }
 
 step(`Publish ${tag}`)
-run(`gh release create ${tag} ${assets.map((a) => `"${a}"`).join(' ')} --repo ${repo} --title "Zsound ${version}" --notes-file build/release-notes.md --target main`)
+run(`gh release create ${tag} ${assets.map((a) => `"${a}"`).join(' ')} --repo ${repo} --title "Zsound ${version}" --notes-file build/release-notes.md --target main --latest`)
 
 step('Verify what users receive')
 const feed = await (await fetch(`https://github.com/${repo}/releases/latest/download/latest.yml`)).text()

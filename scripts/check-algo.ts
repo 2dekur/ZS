@@ -15,6 +15,7 @@ registerHooks({
 
 const { buildMix, trackKey, primaryArtist } = await import('../src/audio/algo.ts')
 const { score, parseLink, pickSong, pickClip } = await import('../electron/importer.ts')
+const { isNewer } = await import('../electron/version.ts')
 const { parseLrc } = await import('../electron/lrclib.ts')
 
 const t = (id: string, title: string, artist: string, duration = 180) => ({ id, title, artist, album: '', duration, thumbnail: '' })
@@ -410,5 +411,9 @@ assert.equal(pickSong(t('v', 'Solo [Official Music Video]', 'XVEVO', 200), [t('a
 const song = t('s', 'Dedans', 'L2B', 174)
 assert.equal(pickClip(song, [t('x', 'Daytona', 'L2B', 191), t('y', 'Dedans (Audio officiel)', 'L2B', 174), t('z', 'Dedans (Clip officiel)', 'L2B', 238)])?.id, 'z')
 assert.equal(pickClip(song, [t('x', 'Dedans (Live)', 'L2B', 180), t('y', 'Dedans', 'Autre', 174)]), null)
+
+// Small updates: 0.1.7 < 0.1.71 < 0.1.72 < 0.1.8 < 0.2.0.
+const order = ['0.1.7', '0.1.71', '0.1.72', '0.1.8', '0.1.9', '0.2.0', '1.0.0']
+for (const [i, a] of order.entries()) for (const [j, b] of order.entries()) assert.equal(isNewer(a, b), i > j, `${a} vs ${b}`)
 
 console.log('ZS algo OK')

@@ -7,6 +7,7 @@ import { pick, describe, autoTier, type Quality } from './zsquality'
 import * as zsbuf from './zsbuffer'
 import { initState, getItem, setItem, flushState, savedSettings } from './state'
 import { importLink, songOf, clipOf } from './importer'
+import { isNewer } from './version'
 import * as zslyrics from './zslyrics'
 import * as autoeq from './autoeq'
 import * as remote from './remote'
@@ -313,6 +314,9 @@ function sendUpdate(state: object) {
 function setupUpdater(autoUpdater: Updater) {
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = true
+  // Our order, not semver's: from 0.1.71, 0.1.8 looks like a step back to the updater. Only a newer one ever gets through.
+  autoUpdater.allowDowngrade = true
+  autoUpdater.isUpdateSupported = (info) => isNewer(info.version, app.getVersion())
   autoUpdater.on('checking-for-update', () => sendUpdate({ status: 'checking' }))
   autoUpdater.on('update-available', (info) => sendUpdate({ status: 'available', version: info.version, notes: htmlToText(info.releaseNotes) }))
   autoUpdater.on('update-not-available', () => sendUpdate({ status: 'latest' }))
@@ -548,7 +552,13 @@ ipcMain.handle('ytm:suggestions', (_e, q) => ytm.suggestions(str(q)).catch(() =>
 ipcMain.handle('ytm:trackInfo', (_e, id) => ytm.trackInfo(asId(id)).catch(() => null))
 // The song to play instead of a music video; one saved on this PC stays as it is.
 ipcMain.handle('ytm:songOf', (_e, id) => (local.has(asId(id)) || offline.has(id) ? null : songOf(id)))
-ipcMain.handle('ytm:clipOf', (_e, id) => (local.has(asId(id)) ? null : clipOf(id).catch(() => null)))
+ipcMain.handle('ytm:clipOf', async (_e, id, known) => {
+  if (local.has(asId(id))) return null
+  const clip = known ? asId(known) : await clipOf(id).catch(() => null)
+  // The "Clip" button is about to show: get its addresses and first seconds of sound now, a click then starts sooner.
+  if (clip) { void resolveVideo(clip); bufferStream(clip, false).catch(() => {}) }
+  return clip
+})
 ipcMain.handle('ytm:radio', (_e, id, playlistId) => ytm.radio(asId(id), /^[\w-]{2,80}$/.test(playlistId ?? '') ? playlistId : undefined))
 // ZS Lyrics: real lyrics, then saved ZS AI transcriptions; translation under each line.
 ipcMain.handle('lyrics:get', (_e, id, t) => zslyrics.getLyrics(asId(id), { title: str(t?.title), artist: str(t?.artist), duration: Number(t?.duration) || 0 }))
