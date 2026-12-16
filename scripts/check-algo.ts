@@ -14,7 +14,7 @@ registerHooks({
 })
 
 const { buildMix, trackKey, primaryArtist } = await import('../src/audio/algo.ts')
-const { score, parseLink } = await import('../electron/importer.ts')
+const { score, parseLink, pickSong, pickClip } = await import('../electron/importer.ts')
 const { parseLrc } = await import('../electron/lrclib.ts')
 
 const t = (id: string, title: string, artist: string, duration = 180) => ({ id, title, artist, album: '', duration, thumbnail: '' })
@@ -398,5 +398,17 @@ assert.deepEqual(putBack(cut.kept, cut.removed), ['a', 'b', 'c', 'd', 'e'])
 assert.deepEqual(putBack([], cut.removed), ['b', 'd'])
 assert.deepEqual(putBack(['x', 'y', 'z'], [[0, 'a'], [1, 'b']], 2), ['x', 'y', 'a', 'b', 'z'])
 assert.deepEqual([[2026, 10, 30], [2026, 11, 1], [2027, 0, 1], [2027, 0, 2]].map(([y, m, d]) => inSeason(new Date(y, m, d))), [false, true, true, false])
+
+// A music video gives way to its song, never to another version, another artist or a song of a very different length.
+const clip = t('v', 'Djaksparo Feat. Gambi - Scuba (Clip officiel)', 'Djaksparo', 178)
+assert.equal(pickSong(clip, [t('a', 'Scuba', 'Djaksparo, Gambi', 166), t('b', 'Scuba', 'Djaksparo', 120)])?.id, 'a')
+assert.equal(pickSong(clip, [t('a', 'Scuba (Remix)', 'Djaksparo', 170), t('b', 'Scuba', 'Autre', 170), t('c', 'Scuba 2', 'Djaksparo', 170), t('d', 'Scuba', 'Djaksparo', 60)]), null)
+assert.equal(pickSong(t('v', 'Solo (Live)', 'X', 200), [t('a', 'Solo', 'X', 200)]), null)
+assert.equal(pickSong(t('v', 'Solo [Official Music Video]', 'XVEVO', 200), [t('a', 'Solo (Album Version)', 'X', 195), { ...t('w', 'Solo', 'X', 200), video: true }])?.id, 'a')
+
+// And back: the video of a song, the real one before a picture of the cover, never another song's.
+const song = t('s', 'Dedans', 'L2B', 174)
+assert.equal(pickClip(song, [t('x', 'Daytona', 'L2B', 191), t('y', 'Dedans (Audio officiel)', 'L2B', 174), t('z', 'Dedans (Clip officiel)', 'L2B', 238)])?.id, 'z')
+assert.equal(pickClip(song, [t('x', 'Dedans (Live)', 'L2B', 180), t('y', 'Dedans', 'Autre', 174)]), null)
 
 console.log('ZS algo OK')

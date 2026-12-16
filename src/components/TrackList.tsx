@@ -175,15 +175,16 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
 
   return (
     <div className="flex flex-col gap-0.5">
-      {(all ? tracks : tracks.slice(0, FIRST_ROWS)).map((tr, i) => (
-        <Row
+      {(all ? tracks : tracks.slice(0, FIRST_ROWS)).map((tr, i) => {
+        const active = current?.id === tr.id || current?.clip === tr.id
+        return <Row
           key={`${tr.id}-${i}`}
           tr={tr}
           i={i}
           group={group}
           showAlbum={showAlbum}
-          active={current?.id === tr.id}
-          playing={isPlaying && current?.id === tr.id}
+          active={active}
+          playing={isPlaying && active}
           liked={likedIds.has(tr.id)}
           selected={selected.has(i)}
           over={over === i}
@@ -191,7 +192,7 @@ export default function TrackList({ tracks, contextName = '', onPlay, playlistId
           download={downloads[tr.id]}
           act={act}
         />
-      ))}
+      })}
       {rows.length > 0 && <SelectionBar {...many} playlistId={playlistId} />}
     </div>
   )

@@ -9,7 +9,7 @@ import {
   volumeAtom, mutedAtom, repeatAtom, nextAtom, prevAtom, appendContextAtom, pushRecentAtom, showToastAtom,
   contextAtom, upcomingAtom, likedAtom, recentAtom, skipsAtom, recordSkipAtom, navigateAtom,
   recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom, autoMixAtom, playlistsAtom, karaokeAtom, originalContextAtom,
-  userQueueAtom, jumpContextAtom, patchTrackAtom,
+  userQueueAtom, jumpContextAtom, patchTrackAtom, songForClipAtom, clipAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
 import type { Track } from '../types'
@@ -106,7 +106,31 @@ function topUp(): Promise<number> {
     .finally(() => { if (mixing === key) mixing = null })
 }
 
+// Music videos: the song itself plays instead (no intro, no scenes), found by the main process. What comes next is
+// swapped ahead of time; a video that is clicked waits for its song a moment.
+const songs = new Map<string, Promise<Track | null>>()
+const noSong = new Set<string>() // videos without a sure match: they play as they are
+function songFor(t: Track): Promise<Track | null> {
+  if (t.clip || t.thumbnail.startsWith('zsa://') || store.get(downloadsAtom)[t.id]?.status === 'done') return Promise.resolve(null)
+  let p = songs.get(t.id)
+  if (!p) {
+    p = window.zsound.songOf(t.id)
+    songs.set(t.id, p)
+    p.catch(() => songs.delete(t.id)) // no network: ask again next time
+  }
+  return p.then((song) => { if (!song) noSong.add(t.id); return song }, () => null)
+}
+function useSong(t: Track, song: Track | null) {
+  if (!song) return
+  const playing = store.get(currentTrackAtom)?.id === t.id
+  if (playing && loadedId === t.id && el().currentTime > 10) return // too late for this time
+  store.set(songForClipAtom, { id: t.id, song })
+  if (playing && loadedId === t.id) loadCurrent({ fresh: false })
+}
+
 function prefetchAhead() {
+  // Songs saved by older versions don't say whether they are videos: only the very next one is worth asking about.
+  store.get(upcomingAtom).slice(0, 3).forEach((t, i) => { if (t.video || i === 0) void songFor(t).then((song) => useSong(t, song)) })
   for (const t of store.get(upcomingAtom).slice(0, 3)) window.zsound.prefetch(t.id)
   // Load the whole next track once the current one has a head start, so skipping is instant.
   const nxt = nextTrack()
@@ -155,6 +179,7 @@ function warmEngine() {
 function loadCurrent({ startAt = 0, fresh = true } = {}) {
   warmEngine()
   const t = store.get(currentTrackAtom)
+  if (fresh) store.set(clipAtom, null)
   const handoff = handoffSeconds
   handoffSeconds = null
   if (!t) {
@@ -163,24 +188,39 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
     broadcast()
     return
   }
+  if (t.video && fresh && !noSong.has(t.id)) {
+    loadedId = null
+    engine.pause()
+    store.set(isBufferingAtom, true)
+    const late = new Promise<null>((r) => setTimeout(() => r(null), 3000))
+    void Promise.race([songFor(t), late]).then((song) => {
+      if (store.get(currentTrackAtom)?.id !== t.id || loadedId) return
+      if (song) store.set(songForClipAtom, { id: t.id, song })
+      else noSong.add(t.id)
+      loadCurrent()
+      if (!song) void songFor(t).then((s) => useSong(t, s)) // found a moment too late: still in time for the first seconds
+    })
+    return
+  }
   const quality = settings().quality
-  loadedId = t.id
+  const id = store.get(clipAtom) ?? t.id // what is heard: the song, or its music video
+  loadedId = id
   loadedQuality = quality
   store.set(streamMetaAtom, null)
-  if (handoff !== null && engine.has(t.id) && store.get(isPlayingAtom)) {
+  if (handoff !== null && engine.has(id) && store.get(isPlayingAtom)) {
     // Forward: the next song starts where its sound starts (silent intro skipped). Back: from the top.
-    engine.handoff(handoff, t.id, goingBack ? 0 : edgesOf(t.id)?.head ?? 0).catch(() => { engine.load(t.id, quality); playSafe() })
+    engine.handoff(handoff, id, goingBack ? 0 : edgesOf(id)?.head ?? 0).catch(() => { engine.load(id, quality); playSafe() })
   } else {
     store.set(isBufferingAtom, true)
-    engine.load(t.id, quality, startAt)
+    engine.load(id, quality, startAt)
     if (store.get(isPlayingAtom)) playSafe()
   }
   // Never show the previous song's quality (a "Lossless" file followed by a stream) while this one's arrives.
   store.set(streamMetaAtom, null)
-  window.zsound.streamInfo(t.id, quality).then((m) => {
-    if (loadedId !== t.id) return
+  window.zsound.streamInfo(id, quality).then((m) => {
+    if (loadedId !== id) return
     store.set(streamMetaAtom, m)
-    engine.setStreamMeta(t.id, m)
+    engine.setStreamMeta(id, m)
   })
   updateMediaSession(t)
   tintFromCover(t)
@@ -192,6 +232,7 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
     // Songs saved by older versions can miss featured artists: take YouTube Music's current list, fix every copy.
     if (!t.thumbnail.startsWith('zsa://')) {
       void window.zsound.trackInfo(t.id).then((info) => {
+        if (info?.video && !t.video) void songFor(t).then((song) => useSong(t, song))
         if (!info || info.artist === t.artist) return
         store.set(patchTrackAtom, { id: t.id, patch: { artist: info.artist, artistId: info.artistId, artistIds: info.artistIds } })
         broadcast()
@@ -204,6 +245,25 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
     void topUp()
   }
 }
+
+/** Plays the music video in place of the song, or goes back to the song. Both keep the position when they are about
+ *  the same length; a video with extra scenes starts from the top. */
+function switchTo(clip: string | null) {
+  const t = store.get(currentTrackAtom)
+  if (!t || store.get(clipAtom) === clip) return
+  store.set(clipAtom, clip)
+  const id = clip ?? t.id
+  if (loadedId === id) return // a video without its own song: the same sound
+  const { currentTime, duration } = el()
+  // The length of the other one is only known once loaded.
+  loadCurrent({ fresh: false })
+  const next = el()
+  next.addEventListener('loadedmetadata', () => {
+    if (loadedId === id && Math.abs(next.duration - duration) <= 10) next.currentTime = currentTime
+  }, { once: true })
+}
+export const showClip = (clip: string) => switchTo(clip)
+export const hideClip = () => switchTo(null)
 
 export function previous() {
   if (el().currentTime > 3) { el().currentTime = 0; return }
@@ -261,7 +321,8 @@ function onTime() {
   const nxt = nextTrack()
   if (!nxt || (e.currentTime < 2 && left > fade + 12)) return
   const quality = settings().quality
-  if (cur) void analyze(cur.id, quality).then(() => engine.refreshLevel(cur.id))
+  const heard = store.get(clipAtom) ?? cur?.id
+  if (heard) void analyze(heard, quality).then(() => engine.refreshLevel(heard))
   if (!engine.has(nxt.id)) {
     void analyze(nxt.id, quality).then(() => engine.refreshLevel(nxt.id))
     engine.arm(nxt.id, quality)
@@ -270,7 +331,7 @@ function onTime() {
   }
   if (left > fade + 12) return
   // Silent outro: the song is over before its file is. Hand over when the sound really stops.
-  const edge = cur ? edgesOf(cur.id) : undefined
+  const edge = heard ? edgesOf(heard) : undefined
   if (edge && edge.tail < edge.duration && e.currentTime >= edge.tail - fade && handoffSeconds === null) {
     handoffSeconds = fade
     if (!store.set(nextAtom)) handoffSeconds = null

@@ -2,11 +2,11 @@ import { app, BrowserWindow, ipcMain, shell, nativeTheme, protocol, net, Tray, M
 import path from 'path'
 import fs from 'fs'
 import * as ytm from './ytmusic'
-import { resolve, initEngine } from './zsengine'
+import { resolve, resolveVideo, initEngine } from './zsengine'
 import { pick, describe, autoTier, type Quality } from './zsquality'
 import * as zsbuf from './zsbuffer'
 import { initState, getItem, setItem, flushState, savedSettings } from './state'
-import { importLink } from './importer'
+import { importLink, songOf, clipOf } from './importer'
 import * as zslyrics from './zslyrics'
 import * as autoeq from './autoeq'
 import * as remote from './remote'
@@ -214,6 +214,7 @@ async function handleAudio(req: Request): Promise<Response> {
   const id = asId(u.pathname.replace(/^\//, ''))
   // Music on this PC: covers from the file tags (zsa://cover/<id>), audio straight from disk.
   if (u.hostname === 'cover') return local.cover(id)
+  if (u.hostname === 'video') return handleVideo(id, req.headers.get('range'), Number(u.searchParams.get('max')) || 0)
   if (local.has(id)) return local.serve(id, req.headers.get('range'))
   const q = asQuality(u.searchParams.get('q'), id)
   lastQuality = q
@@ -245,6 +246,42 @@ async function handleAudio(req: Request): Promise<Response> {
   }
   logError('stream', `${id} refused twice`)
   return new Response('stream expired', { status: 502 })
+}
+
+// zsa://video/<videoId>?max=<height>: the picture of a music video, that size at most, or (0) the best one the
+// connection can follow. Asked from YouTube
+// 1 MB at a time (a longer request is slowed down to about playback speed), as the player reads it.
+async function handleVideo(id: string, range: string | null, max: number): Promise<Response> {
+  const formats = await resolveVideo(id)
+  const speed = zsbuf.speedKbps() ?? 6000
+  let f = formats.find((x) => (max ? x.height <= max : x.kbps * 1.5 <= speed)) ?? formats.at(-1)
+  if (!f) return new Response('no video', { status: 502 })
+  const { size, itag } = f
+  const [start, end] = zsbuf.parseRange(range, size)
+  if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
+  let at = start
+  const get = () => net.fetch(f!.url, { headers: { ...f!.headers, Range: `bytes=${at}-${Math.min(at + 1_048_575, end)}` } })
+  const body = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      if (at > end) return c.close()
+      let res = await get()
+      if (res.status === 403 || res.status === 410) {
+        f = (await resolveVideo(id, true)).find((x) => x.itag === itag && x.size === size)
+        if (f) res = await get()
+      }
+      if (res.status !== 206) {
+        logError('video', `${id}:${itag} HTTP ${res.status} at ${at} of ${size}`)
+        throw new Error(`video HTTP ${res.status}`)
+      }
+      const part = new Uint8Array(await res.arrayBuffer())
+      at += part.length
+      c.enqueue(part)
+    },
+  })
+  return new Response(body, {
+    status: range ? 206 : 200,
+    headers: { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) },
+  })
 }
 
 // Average colour of a cover, from a 16 px copy, for the dynamic background tint.
@@ -509,6 +546,9 @@ ipcMain.handle('discord:available', () => discordAvailable())
 ipcMain.handle('ytm:search', (_e, q) => ytm.search(str(q)))
 ipcMain.handle('ytm:suggestions', (_e, q) => ytm.suggestions(str(q)).catch(() => []))
 ipcMain.handle('ytm:trackInfo', (_e, id) => ytm.trackInfo(asId(id)).catch(() => null))
+// The song to play instead of a music video; one saved on this PC stays as it is.
+ipcMain.handle('ytm:songOf', (_e, id) => (local.has(asId(id)) || offline.has(id) ? null : songOf(id)))
+ipcMain.handle('ytm:clipOf', (_e, id) => (local.has(asId(id)) ? null : clipOf(id).catch(() => null)))
 ipcMain.handle('ytm:radio', (_e, id, playlistId) => ytm.radio(asId(id), /^[\w-]{2,80}$/.test(playlistId ?? '') ? playlistId : undefined))
 // ZS Lyrics: real lyrics, then saved ZS AI transcriptions; translation under each line.
 ipcMain.handle('lyrics:get', (_e, id, t) => zslyrics.getLyrics(asId(id), { title: str(t?.title), artist: str(t?.artist), duration: Number(t?.duration) || 0 }))
@@ -587,9 +627,14 @@ ipcMain.handle('cover:data', async (_e, url) => {
   return `data:${res.headers.get('content-type') ?? 'image/jpeg'};base64,${buf.toString('base64')}`
 })
 
+// The first seconds of what a click will play: for a music video, its song.
+async function warmClick(id: string) {
+  const song = ytm.videos.has(id) && !offline.has(id) ? await songOf(id).catch(() => null) : null
+  return bufferStream(song?.id ?? id, false)
+}
 ipcMain.on('stream:prefetch', (_e, id) => {
   if (local.has(id)) return
-  try { bufferStream(asId(id), false).catch(() => {}) } catch { /* ignore bad ids */ }
+  try { warmClick(asId(id)).catch(() => {}) } catch { /* ignore bad ids */ }
 })
 // Songs on screen, top first: their first seconds are fetched two at a time so any click starts at once. A new list
 // replaces the old one. Not on a slow link (the playing song comes first), and at most 60 per 10 minutes.
@@ -603,7 +648,7 @@ function warmVisible() {
     if (warmedAt.has(id)) continue
     warmedAt.set(id, Date.now())
     warming++
-    bufferStream(id, false).catch(() => {}).finally(() => { warming--; warmVisible() })
+    warmClick(id).catch(() => {}).finally(() => { warming--; warmVisible() })
   }
 }
 ipcMain.on('stream:visible', (_e, ids) => {

@@ -1,5 +1,5 @@
 // Imports a Spotify / Deezer / YouTube playlist or album from its link and matches every track on YouTube Music.
-import { search, collection, type Track } from './ytmusic'
+import { search, searchClips, collection, trackInfo, videos, type Track } from './ytmusic'
 
 export interface SourceItem { title: string; artist: string; duration: number }
 export interface ImportResult { name: string; tracks: Track[]; missed: SourceItem[] }
@@ -68,6 +68,63 @@ async function match(item: SourceItem): Promise<Track | null> {
   if (!results.length) return null
   const best = results.reduce((a, b) => (score(item, b) > score(item, a) ? b : a))
   return score(item, best) >= 2 ? best : null
+}
+
+// Words that only describe the upload, and words that make it another recording.
+const LABELS = /\b(clip|video|videoclip|audio|visuali[sz]er|lyrics?|paroles|officiel(le)?|official|music|hd|hq|4k|explicit|radio edit|(single|album) version|remaster(ed|ise)?)\b/g
+const VERSIONS = /\b(live|remix|mix|acoustic|acoustique|instrumental|karaoke|slowed|sped up|reverb|nightcore|cover|reprise|demo|unplugged|sessions?|medley|mashup|edit|extended|a ?cappella|orchestral|piano|version|freestyle|en concert|parody|parodie|part|pt|\d+)\b/g
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const names = (t: { artist: string }) => t.artist.split(/, | & | et | x /i).map((n) => plain(n).replace(/ ?vevo$/, '')).filter(Boolean)
+
+function titleOf(t: { title: string; artist: string }) {
+  const who = names(t)
+  // "Artist - Title", as uploads are often named.
+  const dash = t.title.split(/\s[-–—]\s/)
+  const title = dash.length > 1 && who.some((n) => plain(dash[0]).includes(n)) ? dash.slice(1).join(' ') : t.title
+  const noFeat = title.replace(/[([](feat|ft|avec|with|prod)\b[^)\]]*[)\]]/gi, ' ').replace(/\s(feat|ft|prod)\b\.?.*$/i, ' ')
+  const all = plain(noFeat).replace(LABELS, ' ')
+  const core = plain(plain(noFeat.replace(/\(.*?\)|\[.*?\]/g, ' ')).replace(LABELS, ' ')) || plain(noFeat)
+  return { core, versions: [...new Set(all.match(VERSIONS) ?? [])].sort().join() }
+}
+
+/** A music video and its song: same title, an artist in common, same version (live, remix…) and a length that fits
+ *  (videos add intros and scenes). */
+function sameSong(clip: Track, song: Track): boolean {
+  const a = titleOf(clip)
+  const b = titleOf(song)
+  const who = new Set(names(clip))
+  return a.core === b.core && a.versions === b.versions && names(song).some((n) => who.has(n))
+    && song.duration > 0 && (!clip.duration || (song.duration <= clip.duration + 30 && song.duration >= clip.duration * 0.55))
+}
+
+/** The song of a music video among search results. null when unsure: the video plays rather than a wrong song. */
+export function pickSong(clip: Track, songs: Track[]): Track | null {
+  const gap = (t: Track) => Math.abs(t.duration - clip.duration)
+  const fits = songs.filter((t) => !t.video && sameSong(clip, t))
+  return fits.length ? fits.reduce((a, b) => (gap(b) < gap(a) ? b : a)) : null
+}
+
+/** The song to play instead of this id, when it is a music video. */
+export async function songOf(id: string): Promise<Track | null> {
+  const seen = videos.get(id)
+  const info = seen?.duration ? seen : await trackInfo(id) // home and artist cards carry no length
+  if (!info?.video) return null
+  const { core } = titleOf(info)
+  return pickSong(info, await search(`${core} ${info.artist.split(',')[0]}`))
+}
+
+/** The music video of a song among search results (best first); one that only shows the cover or the words comes last. */
+export function pickClip(song: Track, clips: Track[]): Track | null {
+  const fits = clips.filter((c) => sameSong(c, song))
+  return fits.find((c) => !/\b(audio|lyrics?|paroles|visuali[sz]er)\b/i.test(c.title)) ?? fits[0] ?? null
+}
+
+/** The id of the official music video of a song, if it has one. */
+export async function clipOf(id: string): Promise<string | null> {
+  const info = await trackInfo(id)
+  if (!info) return null
+  if (info.video) return id
+  return pickClip(info, await searchClips(`${titleOf(info).core} ${info.artist.split(',')[0]}`))?.id ?? null
 }
 
 export async function importLink(raw: string, onProgress: (done: number, total: number) => void): Promise<ImportResult> {

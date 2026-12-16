@@ -14,6 +14,10 @@ export interface Track {
   thumbnail: string
   /** A file on this PC in a lossless format (FLAC, ALAC, WAV): shown with the Lossless badge. */
   lossless?: boolean
+  /** A music video, not the song itself: the song is played instead when YouTube Music has it. */
+  video?: boolean
+  /** The music video this song took the place of. */
+  clip?: string
 }
 
 export interface ArtistPage {
@@ -46,6 +50,7 @@ export interface CollectionPage extends Collection {
 
 const BASE = 'https://music.youtube.com/youtubei/v1/'
 const SONGS_ONLY = 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D'
+const VIDEOS_ONLY = 'EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D'
 const client = { clientName: 'WEB_REMIX', clientVersion: '1.20260707.12.00', hl: 'en', gl: 'US' }
 let visitorData: string | null = null
 
@@ -149,11 +154,22 @@ function artistFields(rs: any[], fallback?: string, fallbackId?: string): Pick<T
   }
 }
 
+/** Music videos seen lately (official or uploaded by a user), as YouTube Music labels them. */
+export const videos = new Map<string, Track>()
+function noteVideo(t: Track, watchEndpoint: any): Track {
+  const type = watchEndpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
+  if (type !== 'MUSIC_VIDEO_TYPE_OMV' && type !== 'MUSIC_VIDEO_TYPE_UGC') return t
+  t.video = true
+  if (t.duration || !videos.has(t.id)) videos.set(t.id, t)
+  if (videos.size > 3000) videos.delete(videos.keys().next().value!)
+  return t
+}
+
 interface Fallback { thumbnail?: string; artist?: string; artistId?: string; album?: string; albumId?: string }
 
 function parseListItem(it: any, fb: Fallback = {}): Track | null {
-  const id = it?.playlistItemData?.videoId
-    ?? it?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
+  const watch = it?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint
+  const id = it?.playlistItemData?.videoId ?? watch?.videoId
   if (!id) return null
   const cols: any[] = (it.flexColumns ?? []).map((c: any) => c.musicResponsiveListItemFlexColumnRenderer?.text)
   const meta: any[] = cols.slice(1).flatMap(runs)
@@ -163,7 +179,7 @@ function parseListItem(it: any, fb: Fallback = {}): Track | null {
   const firstMeta = runs(cols[1]).find((r) => !isSeparator(r.text) && !DURATION.test(r.text))?.text
   const albumRun = meta.find((r) => pageType(r) === 'MUSIC_PAGE_TYPE_ALBUM')
   const dur = [...meta, ...fixed].map((r) => r.text).find((t) => DURATION.test(t))
-  return {
+  return noteVideo({
     id,
     title: text(cols[0]) || 'Unknown',
     ...artistFields(artistCol, firstMeta ?? fb.artist, fb.artistId),
@@ -171,14 +187,14 @@ function parseListItem(it: any, fb: Fallback = {}): Track | null {
     albumId: browseId(albumRun) ?? fb.albumId,
     duration: parseDuration(dur),
     thumbnail: hiRes(it.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails) || fb.thumbnail || '',
-  }
+  }, watch)
 }
 
 function parsePanelItem(v: any): Track | null {
   if (!v?.videoId) return null
   const by = runs(v.longBylineText)
   const albumRun = by.find((r) => pageType(r) === 'MUSIC_PAGE_TYPE_ALBUM')
-  return {
+  return noteVideo({
     id: v.videoId,
     title: text(v.title) || 'Unknown',
     ...artistFields(by, by[0]?.text),
@@ -186,7 +202,7 @@ function parsePanelItem(v: any): Track | null {
     albumId: browseId(albumRun),
     duration: parseDuration(text(v.lengthText)),
     thumbnail: hiRes(v.thumbnail?.thumbnails),
-  }
+  }, v.navigationEndpoint?.watchEndpoint)
 }
 
 const notNull = <T>(x: T | null): x is T => x !== null
@@ -203,6 +219,18 @@ export function search(query: string): Promise<Track[]> {
       .map((c: any) => parseListItem(c.musicResponsiveListItemRenderer))
       .filter(notNull)
   })
+}
+
+/** Official music videos only (not the ones listeners upload). */
+export async function searchClips(query: string): Promise<Track[]> {
+  const j = await call('search', { query, params: VIDEOS_ONLY })
+  const sections = j.contents?.tabbedSearchResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? []
+  return sections
+    .flatMap((s: any) => s.musicShelfRenderer?.contents ?? [])
+    .map((c: any) => c.musicResponsiveListItemRenderer)
+    .filter((it: any) => JSON.stringify(it?.overlay ?? '').includes('MUSIC_VIDEO_TYPE_OMV'))
+    .map((it: any) => parseListItem(it))
+    .filter(notNull)
 }
 
 const suggestCache = cached<string[]>(30 * 60_000, 500)
@@ -271,7 +299,7 @@ function parseShelf(c: any): Shelf | null {
     const videoId = r.navigationEndpoint?.watchEndpoint?.videoId
     const sub = runs(r.subtitle)
     if (videoId) {
-      tracks.push({ id: videoId, title: text(r.title), ...artistFields(sub, text(r.subtitle)), album: '', duration: 0, thumbnail })
+      tracks.push(noteVideo({ id: videoId, title: text(r.title), ...artistFields(sub, text(r.subtitle)), album: '', duration: 0, thumbnail }, r.navigationEndpoint.watchEndpoint))
       continue
     }
     const id = browseId(r)

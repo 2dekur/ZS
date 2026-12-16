@@ -149,7 +149,34 @@ function MoreMenu() {
   )
 }
 
-function QualityLabel() {
+/** Mute button and volume slider, shared by the bottom player and the full screen. */
+export function VolumeControl({ slider = 'w-24' }: { slider?: string }) {
+  const [volume, setVolume] = useAtom(volumeAtom)
+  const [muted, setMuted] = useAtom(mutedAtom)
+  const t = useT()
+  const vol = muted ? 0 : volume
+  const VolIcon = vol === 0 ? VolumeX : vol < 0.5 ? Volume1 : Volume2
+  return (
+    <>
+      <IconBtn title={`${t(muted ? 'player.unmute' : 'player.mute')} (M)`} onClick={() => setMuted(!muted)} className="w-9 h-9 ml-2 shrink-0">
+        <VolIcon className="w-[18px] h-[18px]" />
+      </IconBtn>
+      <input
+        type="range"
+        aria-label={t('player.volume')}
+        min={0}
+        max={1}
+        step={0.01}
+        value={vol}
+        onChange={(e) => { setVolume(Number(e.target.value)); if (muted) setMuted(false) }}
+        className={`zs-range ${slider}`}
+        style={{ ['--fill' as string]: `${vol * 100}%` }}
+      />
+    </>
+  )
+}
+
+export function QualityLabel() {
   const meta = useAtomValue(streamMetaAtom)
   const t = useT()
   if (!meta) return null
@@ -173,8 +200,6 @@ function QualityLabel() {
 
 export default function Player() {
   const track = useAtomValue(currentTrackAtom)
-  const [volume, setVolume] = useAtom(volumeAtom)
-  const [muted, setMuted] = useAtom(mutedAtom)
   const shuffle = useAtomValue(shuffleAtom)
   const repeat = useAtomValue(repeatAtom)
   const toggleShuffle = useSetAtom(toggleShuffleAtom)
@@ -187,8 +212,6 @@ export default function Player() {
   const openMenu = useOpenMenu()
   const t = useT()
 
-  const vol = muted ? 0 : volume
-  const VolIcon = vol === 0 ? VolumeX : vol < 0.5 ? Volume1 : Volume2
   const liked = track ? likedIds.has(track.id) : false
 
   return (
@@ -246,20 +269,7 @@ export default function Player() {
           <Maximize2 className="w-[18px] h-[18px]" />
         </IconBtn>
         <MoreMenu />
-        <IconBtn title={`${t(muted ? 'player.unmute' : 'player.mute')} (M)`} onClick={() => setMuted(!muted)} className="w-9 h-9 ml-2">
-          <VolIcon className="w-[18px] h-[18px]" />
-        </IconBtn>
-        <input
-          type="range"
-          aria-label={t('player.volume')}
-          min={0}
-          max={1}
-          step={0.01}
-          value={vol}
-          onChange={(e) => { setVolume(Number(e.target.value)); if (muted) setMuted(false) }}
-          className="zs-range w-24"
-          style={{ ['--fill' as string]: `${vol * 100}%` }}
-        />
+        <VolumeControl />
       </div>
     </div>
   )

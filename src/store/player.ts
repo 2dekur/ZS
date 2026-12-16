@@ -91,6 +91,10 @@ export const moveUpcomingAtom = atom(null, (get, set, { from, to }: { from: numb
 })
 
 export const nowPlayingOpenAtom = atom(false)
+/** The music video playing in place of the current song (full-screen player, "Clip"). The next song is sound again. */
+export const clipAtom = atom<string | null>(null)
+/** Its picture size as shown now (1080, 720…), 0 while unknown. */
+export const clipSizeAtom = atom(0)
 /** Karaoke mode (voice turned down): for this listening session only. */
 export const karaokeAtom = atom(false)
 
@@ -126,7 +130,8 @@ export const contextMenuAtom = atom<({ x: number; y: number } & MenuTarget) | nu
 export const toastAtom = atom<{ msg: string; id: number; undo?: () => void } | null>(null)
 const playedAtom = atom<{ track: Track; fromQueue: boolean }[]>([])
 
-export const likedIdsAtom = atom((get) => new Set(get(likedAtom).map((t) => t.id)))
+/** A liked song also counts for the music video it took the place of. */
+export const likedIdsAtom = atom((get) => new Set(get(likedAtom).flatMap((t) => (t.clip ? [t.id, t.clip] : [t.id]))))
 /** What plays next, in order: your own queue first, then the rest of the context. */
 export const upcomingAtom = atom((get) => {
   const c = get(contextAtom)
@@ -146,6 +151,18 @@ export const patchTrackAtom = atom(null, (get, set, { id, patch }: { id: string;
   if (get(playlistsAtom).some((p) => has(p.tracks))) set(playlistsAtom, get(playlistsAtom).map((p) => (has(p.tracks) ? { ...p, tracks: p.tracks.map(fix) } : p)))
   const c = get(contextAtom)
   if (has(c.tracks)) set(contextAtom, { ...c, tracks: c.tracks.map(fix) })
+})
+
+/** Puts the real song in place of its music video, wherever the video is saved. The video's id is kept in `clip`. */
+export const songForClipAtom = atom(null, (get, set, { id, song }: { id: string; song: Track }) => {
+  set(patchTrackAtom, { id, patch: { albumId: undefined, artistId: undefined, artistIds: undefined, ...song, video: undefined, clip: id } })
+  set(playedAtom, get(playedAtom).map((p) => (p.track.id === id ? { ...p, track: { ...song, clip: id } } : p)))
+  // The song was already there next to its video: one copy is enough.
+  for (const a of [recentAtom, likedAtom]) {
+    const list = get(a)
+    const once = list.filter((t, i) => list.findIndex((x) => x.id === t.id) === i)
+    if (once.length < list.length) set(a, once)
+  }
 })
 
 function shuffled<T>(arr: T[]): T[] {
@@ -303,7 +320,7 @@ export const toggleShuffleAtom = atom(null, (get, set) => {
   }
   const orig = get(originalContextAtom)
   const cur = c.tracks[c.index]
-  const j = orig?.findIndex((t) => t.id === cur?.id) ?? -1
+  const j = orig?.findIndex((t) => t.id === cur?.id || t.id === cur?.clip) ?? -1
   if (orig && j >= 0) set(contextAtom, { ...c, tracks: orig, index: j })
   set(originalContextAtom, null)
 })
@@ -328,13 +345,13 @@ export const recordSkipAtom = atom(null, (get, set, track: Track) => {
 export const setLikedAtom = atom(null, (get, set, { tracks, on }: { tracks: Track[]; on: boolean }) => {
   const liked = get(likedAtom)
   if (on) {
-    const seen = new Set(liked.map((t) => t.id))
+    const seen = new Set(get(likedIdsAtom))
     const fresh = tracks.filter((t) => !seen.has(t.id) && seen.add(t.id))
     set(likedAtom, [...fresh, ...liked])
     return set(showToastAtom, fresh.length > 1 ? tr('toast.likedN', { n: fresh.length }) : tr('toast.liked'))
   }
   const ids = new Set(tracks.map((t) => t.id))
-  const { kept, removed } = takeOut(liked, (t) => ids.has(t.id))
+  const { kept, removed } = takeOut(liked, (t) => ids.has(t.id) || ids.has(t.clip ?? ''))
   set(likedAtom, kept)
   set(showToastAtom, removed.length > 1 ? tr('toast.unlikedN', { n: removed.length }) : tr('toast.unliked'), () => {
     const now = get(likedAtom)

@@ -100,7 +100,7 @@ export function parseFormats(j: any, userAgent: string): AudioFormat[] {
     })
 }
 
-function expiryOf(formats: AudioFormat[]): number {
+function expiryOf(formats: { url: string }[]): number {
   const now = Date.now()
   const exps = formats
     .map((f) => { try { return Number(new URL(f.url).searchParams.get('expire')) * 1000 } catch { return 0 } })
@@ -130,6 +130,32 @@ async function resolveFresh(videoId: string): Promise<Resolved | null> {
   const fb = await fallbackFormats(videoId)
   if (fb?.length) return { formats: fb, loudnessDb, expires: expiryOf(fb), engine: 'fallback' }
   return null
+}
+
+// --- the picture of music videos ---
+export interface VideoFormat { itag: number; url: string; height: number; kbps: number; size: number; headers: Record<string, string> }
+const videoCache = new Map<string, { formats: VideoFormat[]; expires: number }>()
+
+/** Picture-only H.264 formats up to 1080p, best first (decoded by every graphics card). */
+export async function resolveVideo(id: string, force = false): Promise<VideoFormat[]> {
+  const hit = videoCache.get(id)
+  if (!force && hit && hit.expires > Date.now()) return hit.formats
+  const visitor = await ensureVisitor().catch(() => null)
+  const ask = async (c: Client) => {
+    const j = await player(c, id, visitor)
+    const formats: VideoFormat[] = (playable(j) ? j.streamingData?.adaptiveFormats ?? [] : [])
+      .filter((f: any) => f.url && /^video\/mp4.*avc1/.test(f.mimeType ?? '') && Number(f.contentLength) > 0)
+      // "1080p60" rather than the pixel height: a vertical or very wide video keeps its usual name.
+      .map((f: any) => ({ itag: f.itag, url: f.url, height: parseInt(f.qualityLabel) || f.height, kbps: Math.round((f.averageBitrate ?? f.bitrate) / 1000), size: Number(f.contentLength), headers: { 'User-Agent': ua(c) } }))
+      .filter((f: VideoFormat) => f.height <= 1080)
+      .sort((a: VideoFormat, b: VideoFormat) => b.height - a.height)
+    if (!formats.length) throw new Error('no video format')
+    return formats
+  }
+  const formats = await Promise.any([ask(VISIONOS), ask(IOS_PRODUCER)]).catch(() => [])
+  if (formats.length) videoCache.set(id, { formats, expires: expiryOf(formats) })
+  if (videoCache.size > 50) videoCache.delete(videoCache.keys().next().value!)
+  return formats
 }
 
 // --- cache (memory + disk) ---

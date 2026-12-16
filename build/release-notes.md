@@ -1,12 +1,5 @@
 Nouveautés
-- Thème de Noël : nuit d'hiver, neige dans l'app et logo enneigé, aussi sur le raccourci du bureau. Il s'active tout seul du 1er décembre au 1er janvier, et se coupe dans Paramètres
-- Lecteur du bas refait : plus simple, plus net, bouton lecture plus grand. Le mini-lecteur, la minuterie et la vitesse sont dans le menu « … »
-- Sélectionne plusieurs titres (Ctrl+clic ou Maj+clic) pour les ajouter à la file, à une playlist, les liker, les télécharger ou les retirer d'un coup
-- Bouton « Annuler » après avoir retiré un titre, supprimé une playlist ou vidé la file
-
-Plus rapide
-- Les titres visibles à l'écran sont préparés d'avance : la lecture démarre plus vite
-- Grandes playlists plus rapides à ouvrir, et les likes répondent tout de suite
-
-Correctifs
-- Certains titres restaient bloqués en chargement après une quinzaine de secondes : Zsound redemande maintenant une nouvelle adresse et continue là où il en était
+- Le vrai son par défaut : quand un titre est un clip vidéo, Zsound joue la version album, sans intro ni scènes ajoutées. Si la bonne version n'est pas trouvée avec certitude, le clip est joué comme avant
+- Bouton « Son / Clip » dans le lecteur plein écran : regarde le clip officiel jusqu'en 1080p, quand il existe
+- Lecteur plein écran plus complet : barre de volume et menu qualité pour le son et l'image, avec ce que ZS Engine joue vraiment
+- Les clips déjà dans tes likes, tes playlists et ta file sont remplacés par leur son au fur et à mesure que tu les écoutes. Les titres déjà téléchargés ne changent pas

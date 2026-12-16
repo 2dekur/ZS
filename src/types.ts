@@ -11,6 +11,10 @@ export interface Track {
   thumbnail: string
   /** A file on this PC in a lossless format (FLAC, ALAC, WAV): shown with the Lossless badge. */
   lossless?: boolean
+  /** A music video, not the song itself: the song is played instead when YouTube Music has it. */
+  video?: boolean
+  /** The music video this song took the place of. */
+  clip?: string
 }
 
 export interface Collection {
@@ -118,6 +122,8 @@ export interface Settings {
   lyricsScale?: number
   /** Full screen shows the lyrics alone, without the big cover. */
   lyricsOnly?: boolean
+  /** Largest picture for music videos (1080, 720…); 0 or missing = Auto, from the connection speed. */
+  videoQuality?: number
   /** Shows the karaoke button (lyrics and full screen). Off by default. */
   karaoke?: boolean
   /** Smart shuffle: shuffle also slips in recommendations (one every 4 songs). */
@@ -222,6 +228,8 @@ declare global {
       online: () => Promise<boolean>
       /** A song's current details from YouTube Music (all artists), to refresh saved copies. */
       trackInfo: (id: string) => Promise<Track | null>
+      songOf: (id: string) => Promise<Track | null>
+      clipOf: (id: string) => Promise<string | null>
       /** Release smoke test only (ZSOUND_SMOKE=1): makes the engine's network fail. Rejects in a normal run. */
       testOffline: (on: boolean) => Promise<void>
       download: (tracks: Track[], q: Quality) => void
