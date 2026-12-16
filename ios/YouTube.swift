@@ -715,10 +715,16 @@ enum YouTube {
             return !isSeparator(t) && parseDuration(t) == 0
         }?["text"] as? String
 
+        let bulletParts = (firstMeta?.contains(" • ") == true)
+            ? firstMeta!.components(separatedBy: " • ").map { $0.trimmingCharacters(in: .whitespaces) }
+            : []
+        let resolvedFirstMeta = bulletParts.first ?? firstMeta
+
         let albumRun = metaRuns.first { pageType($0) == "MUSIC_PAGE_TYPE_ALBUM" }
         let durText = (metaRuns + fixedRuns).compactMap { $0["text"] as? String }.first { parseDuration($0) > 0 }
+            ?? bulletParts.last(where: { parseDuration($0) > 0 })
 
-        let a = artistOf(artistCol, fallback: firstMeta ?? fallbackArtist)
+        let a = artistOf(artistCol, fallback: resolvedFirstMeta ?? fallbackArtist)
         let thumb = thumbs(it)
 
         return Track(
