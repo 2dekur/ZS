@@ -21,6 +21,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.0.7",
+          "buildVersion": "7",
+          "date": "2026-12-17",
+          "localizedDescription": "Zsound iOS 0.0.7: fix stale CachedAsyncImage cover mix-up & multi-client YouTube fallback",
+          "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.0.7/Zsound.ipa",
+          "size": 1340625,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.0.6",
           "buildVersion": "6",
           "date": "2026-12-17",
