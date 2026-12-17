@@ -25,8 +25,42 @@ jobs:
       - name: Build the app
         id: build
         run: |
-          VERSION="0.1.${{ github.run_number }}"
-          BUILD="${{ github.run_number }}"
+          read -r VERSION BUILD <<< "$(python3 - <<'PY'
+          import json, plistlib
+
+          with open("ios/Info.plist", "rb") as f:
+              plist = plistlib.load(f)
+          plist_ver = str(plist.get("CFBundleShortVersionString", "0.0.2"))
+          plist_build = int(str(plist.get("CFBundleVersion", "1")))
+
+          with open("source.json", "r", encoding="utf-8") as f:
+              src = json.load(f)
+          versions = src.get("apps", [{}])[0].get("versions", [])
+
+          def parse_ver(v):
+              parts = [int(x) for x in str(v).split(".")]
+              while len(parts) < 3:
+                  parts.append(0)
+              return tuple(parts[:3])
+
+          if not versions:
+              ver = plist_ver
+              build = plist_build
+          else:
+              latest = versions[0]
+              latest_ver = str(latest.get("version", "0.0.1"))
+              latest_build = int(str(latest.get("buildVersion", "1")))
+              if parse_ver(plist_ver) > parse_ver(latest_ver):
+                  ver = plist_ver
+                  build = max(plist_build, latest_build + 1)
+              else:
+                  maj, mino, pat = parse_ver(latest_ver)
+                  ver = f"{maj}.{mino}.{pat + 1}"
+                  build = max(plist_build, latest_build) + 1
+
+          print(f"{ver} {build}")
+          PY
+          )"
           TAG="ios-v${VERSION}"
           TODAY="$(date -u +%Y-%m-%d)"
           NOTES="$(git log -1 --pretty=%s)"
@@ -108,9 +142,12 @@ jobs:
               f.write("\n")
           PY
 
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" ios/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD}" ios/Info.plist
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add source.json
-          git commit -m "chore(ios): update source.json for v${VERSION} [skip ci]"
+          git add source.json ios/Info.plist
+          git commit -m "chore(ios): release v${VERSION} in source.json [skip ci]"
           git pull --rebase origin ios-app
           git push origin HEAD:ios-app

@@ -7,7 +7,7 @@
   <key>CFBundleDisplayName</key><string>Zsound</string>
   <key>CFBundleExecutable</key><string>Zsound</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>0.0.2</string>
   <key>CFBundleVersion</key><string>2</string>
   <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
   <key>LSRequiresIPhoneOS</key><true/>

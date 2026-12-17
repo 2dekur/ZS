@@ -19,17 +19,7 @@
       "iconURL": "https://raw.githubusercontent.com/2dekur/ZS/ios-app/icon-512.png",
       "tintColor": "#2A5BF0",
       "category": "entertainment",
-      "versions": [
-        {
-          "version": "0.1.5",
-          "buildVersion": "5",
-          "date": "2026-12-17",
-          "localizedDescription": "ci(ios): add SideStore source.json and automated GitHub Releases",
-          "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.1.5/Zsound.ipa",
-          "size": 1046796,
-          "minOSVersion": "16.0"
-        }
-      ],
+      "versions": [],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
