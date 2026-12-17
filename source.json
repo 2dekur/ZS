@@ -1,8 +1,9 @@
 {
   "name": "Zsound",
   "identifier": "app.zsound.source",
+  "sourceURL": "https://raw.githubusercontent.com/2dekur/ZS/ios-app/source.json",
   "subtitle": "La musique en bleu sur iOS",
-  "description": "Source officielle Zsound pour iOS — mises à jour automatiques via SideStore et AltStore.",
+  "description": "Source officielle Zsound pour iOS — mises à jour automatiques via AltStore.",
   "iconURL": "https://raw.githubusercontent.com/2dekur/ZS/ios-app/icon-512.png",
   "website": "https://github.com/2dekur/ZS",
   "tintColor": "#2A5BF0",
@@ -75,6 +76,8 @@
           "minOSVersion": "16.0"
         }
       ],
+      "screenshotURLs": [],
+      "permissions": [],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}

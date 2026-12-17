@@ -707,7 +707,7 @@ struct SettingsView: View {
                                 Text("Zsound iOS")
                                     .font(.system(size: 17, weight: .bold))
                                     .foregroundColor(p.textPrimary)
-                                Text("Version \(appVersion) (build \(appBuild)) · SideStore / Sideloadly")
+                                Text("Version \(appVersion) (build \(appBuild)) · AltStore")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(p.accentLight)
                                 Text("Audio direct YouTube Music · Paroles LRCLIB")
@@ -939,7 +939,7 @@ struct SettingsView: View {
     }
 
     private func updatesGroup(p: ZSPalette) -> some View {
-        settingsGroup(title: "Mises à jour automatiques", p: p) {
+        settingsGroup(title: "Mises à jour AltStore", p: p) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     Image(systemName: updateAvailable ? "arrow.down.circle.fill" : "checkmark.seal.fill")
@@ -977,10 +977,10 @@ struct SettingsView: View {
             Divider().background(p.edge)
 
             Button {
-                openSourceURL(scheme: "sidestore://source?url=")
+                openSourceURL(scheme: "altstore://source?url=")
             } label: {
                 HStack {
-                    Label("Ajouter la source dans SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                    Label("Ajouter la source dans AltStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(p.accentLight)
                     Spacer()
@@ -996,10 +996,12 @@ struct SettingsView: View {
             Divider().background(p.edge)
 
             Button {
-                openSourceURL(scheme: "altstore://source?url=")
+                if let url = URL(string: "altstore://") {
+                    UIApplication.shared.open(url)
+                }
             } label: {
                 HStack {
-                    Label("Ajouter dans AltStore", systemImage: "square.and.arrow.down")
+                    Label("Ouvrir AltStore", systemImage: "square.and.arrow.down")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundColor(p.textPrimary)
                     Spacer()
@@ -1082,7 +1084,7 @@ struct SettingsView: View {
             let newer = isVersion(remoteVer, remoteBuild: remoteBuild, newerThan: appVersion, localBuild: appBuild)
             updateAvailable = newer
             if newer {
-                updateStatus = "Ouvre SideStore pour installer la v\(remoteVer) (actuelle : v\(appVersion))"
+                updateStatus = "Ouvre AltStore pour installer la v\(remoteVer) (actuelle : v\(appVersion))"
             } else {
                 updateStatus = "À jour · v\(appVersion) (build \(appBuild))"
             }

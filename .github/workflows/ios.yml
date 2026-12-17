@@ -1,5 +1,5 @@
-# Builds the unsigned .ipa to sideload (SideStore / AltStore / Sideloadly), publishes a GitHub Release,
-# and updates source.json so users receive updates automatically in SideStore / AltStore.
+# Builds the unsigned .ipa to sideload (AltStore / Sideloadly), publishes a GitHub Release,
+# and updates source.json so users receive updates automatically in AltStore.
 name: iOS app
 on:
   push:
@@ -133,9 +133,17 @@ jobs:
               "minOSVersion": "16.0",
           }
 
+          data["sourceURL"] = "https://raw.githubusercontent.com/2dekur/ZS/ios-app/source.json"
           app = data["apps"][0]
           existing = [v for v in app.get("versions", []) if v.get("version") != version]
           app["versions"] = ([entry] + existing)[:10]
+          app["version"] = version
+          app["versionDate"] = os.environ["DATE"]
+          app["versionDescription"] = os.environ["NOTES"]
+          app["downloadURL"] = entry["downloadURL"]
+          app["size"] = entry["size"]
+          app.setdefault("screenshotURLs", [])
+          app.setdefault("permissions", [])
 
           with open("source.json", "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2, ensure_ascii=False)
