@@ -30,12 +30,20 @@ export default function SearchView() {
   const navigate = useSetAtom(navigateAtom)
   const t = useT()
 
-  const loadKind = (q: string, k: SearchKind) => {
-    const key = `${k}:${q}`
-    window.zsound.searchKind(q, k).then((items) => setKind((cur) => (q === queryRef.current ? { key, items } : cur))).catch(() => {})
-  }
   const queryRef = useRef(query)
   queryRef.current = query
+  const tabRef = useRef(tab)
+  tabRef.current = tab
+  const kindReq = useRef(0)
+  const skipDebounce = useRef(false)
+
+  const loadKind = (q: string, k: SearchKind) => {
+    const id = ++kindReq.current
+    const key = `${k}:${q}`
+    window.zsound.searchKind(q, k)
+      .then((items) => setKind((cur) => (q === queryRef.current && k === tabRef.current && id === kindReq.current ? { key, items } : cur)))
+      .catch(() => {})
+  }
   const pickTab = (k: Tab) => {
     setTab(k)
     if (k !== 'all' && k !== 'songs' && query.trim() && kind?.key !== `${k}:${query}`) loadKind(query, k)
@@ -58,6 +66,10 @@ export default function SearchView() {
   }
 
   useEffect(() => {
+    if (skipDebounce.current) {
+      skipDebounce.current = false
+      return
+    }
     const timer = setTimeout(() => run(query), 120)
     return () => clearTimeout(timer)
   }, [query]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -77,6 +89,7 @@ export default function SearchView() {
   }, [query, focused])
 
   const pick = (s: string) => {
+    if (s !== query) skipDebounce.current = true
     setQuery(s)
     run(s)
     setSugg([])

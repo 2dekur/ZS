@@ -231,7 +231,9 @@ declare global {
       songOf: (id: string) => Promise<Track | null>
       clipOf: (id: string, known?: string) => Promise<string | null>
       /** Release smoke test only (ZSOUND_SMOKE=1): makes the engine's network fail. Rejects in a normal run. */
+      onRefused: (cb: (id: string) => void) => void
       testOffline: (on: boolean) => Promise<void>
+      testRefuse: (on: boolean) => Promise<void>
       download: (tracks: Track[], q: Quality) => void
       removeDownload: (id: string) => void
       downloads: () => Promise<{ track: Track; size: number; savedAt: number }[]>

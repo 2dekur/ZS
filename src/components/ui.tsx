@@ -77,6 +77,14 @@ export function zsCover(url: string): Promise<string | null> {
       return blob ? URL.createObjectURL(blob) : null
     })().catch(() => null)
     zsCovers.set(url, hit)
+    if (zsCovers.size > 120) {
+      const oldest = zsCovers.keys().next().value
+      if (oldest !== undefined) {
+        const evicted = zsCovers.get(oldest)
+        zsCovers.delete(oldest)
+        void evicted?.then((blobUrl) => { if (blobUrl?.startsWith('blob:')) URL.revokeObjectURL(blobUrl) })
+      }
+    }
   }
   return hit
 }

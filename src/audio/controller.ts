@@ -12,15 +12,17 @@ import {
   userQueueAtom, jumpContextAtom, patchTrackAtom, songForClipAtom, clipAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
-import type { Track } from '../types'
+import type { Track, Quality } from '../types'
 
 const store = getDefaultStore()
 const el = () => engine.current()
 const settings = () => store.get(settingsAtom)
 
 let loadedId: string | null = null
-let loadedQuality: string | null = null
+let loadedQuality: Quality | null = null
 let recovered: string | null = null
+let refusedId: string | null = null
+let refusedTries = 0
 let mixing: string | null = null
 let handoffSeconds: number | null = null
 let goingBack = false
@@ -184,10 +186,13 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
   handoffSeconds = null
   if (!t) {
     loadedId = null
+    store.set(streamMetaAtom, null)
     engine.unload()
     broadcast()
     return
   }
+  // Never show the previous song's quality (a "Lossless" file followed by a stream) while this one loads.
+  store.set(streamMetaAtom, null)
   if (t.video && fresh && !noSong.has(t.id)) {
     loadedId = null
     engine.pause()
@@ -204,24 +209,25 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
   }
   const quality = settings().quality
   const id = store.get(clipAtom) ?? t.id // what is heard: the song, or its music video
+  if (fresh) {
+    refusedId = null
+    refusedTries = 0
+  }
   loadedId = id
   loadedQuality = quality
-  store.set(streamMetaAtom, null)
-  if (handoff !== null && engine.has(id) && store.get(isPlayingAtom)) {
+  if (handoff !== null && engine.has(id, quality) && store.get(isPlayingAtom)) {
     // Forward: the next song starts where its sound starts (silent intro skipped). Back: from the top.
-    engine.handoff(handoff, id, goingBack ? 0 : edgesOf(id)?.head ?? 0).catch(() => { engine.load(id, quality); playSafe() })
+    engine.handoff(handoff, id, goingBack ? 0 : edgesOf(id)?.head ?? 0, quality).catch(() => { engine.load(id, quality); playSafe() })
   } else {
     store.set(isBufferingAtom, true)
     engine.load(id, quality, startAt)
     if (store.get(isPlayingAtom)) playSafe()
   }
-  // Never show the previous song's quality (a "Lossless" file followed by a stream) while this one's arrives.
-  store.set(streamMetaAtom, null)
   window.zsound.streamInfo(id, quality).then((m) => {
     if (loadedId !== id) return
     store.set(streamMetaAtom, m)
     engine.setStreamMeta(id, m)
-  })
+  }).catch(() => {})
   updateMediaSession(t)
   tintFromCover(t)
   broadcast()
@@ -258,9 +264,13 @@ function switchTo(clip: string | null) {
   // The length of the other one is only known once loaded.
   loadCurrent({ fresh: false })
   const next = el()
-  next.addEventListener('loadedmetadata', () => {
-    if (loadedId === id && Math.abs(next.duration - duration) <= 10) next.currentTime = currentTime
-  }, { once: true })
+  const syncPos = () => {
+    if (loadedId === id && Number.isFinite(duration) && Number.isFinite(next.duration) && Math.abs(next.duration - duration) <= 10) {
+      next.currentTime = currentTime
+    }
+  }
+  if (next.readyState >= 1) syncPos()
+  else next.addEventListener('loadedmetadata', syncPos, { once: true })
 }
 export const showClip = (clip: string) => switchTo(clip)
 export const hideClip = () => switchTo(null)
@@ -532,13 +542,25 @@ export function startController() {
   // Smart shuffle (optional): when a list gets shuffled, recommendations from its own songs are slipped in.
   store.sub(originalContextAtom, () => void smartShuffle())
 
-  engine.events.addEventListener('playing', () => { store.set(isBufferingAtom, false); broadcast() })
+  engine.events.addEventListener('playing', () => {
+    store.set(isBufferingAtom, false)
+    netSaid = false
+    clearTimeout(netRetry)
+    broadcast()
+    if (loadedId && !store.get(streamMetaAtom)) {
+      const playingId = loadedId
+      window.zsound.streamInfo(playingId, loadedQuality ?? settings().quality).then((m) => {
+        if (loadedId !== playingId || !m) return
+        store.set(streamMetaAtom, m)
+        engine.setStreamMeta(playingId, m)
+      }).catch(() => {})
+    }
+  })
   engine.events.addEventListener('waiting', () => store.set(isBufferingAtom, true))
   engine.events.addEventListener('durationchange', broadcast)
   engine.events.addEventListener('timeupdate', onTime)
   engine.events.addEventListener('ended', () => void onEnded())
   engine.events.addEventListener('error', onError)
-  engine.events.addEventListener('playing', () => { netSaid = false; clearTimeout(netRetry) })
 
   if ('mediaSession' in navigator) {
     const ms = navigator.mediaSession
@@ -548,6 +570,19 @@ export function startController() {
     ms.setActionHandler('previoustrack', previous)
     ms.setActionHandler('seekto', (d) => { if (d.seekTime != null) seek(d.seekTime) })
   }
+  // YouTube refused this song's file: load it again from its other source, where it was. The player itself would
+  // retry the refused one in silence for minutes.
+  window.zsound.onRefused((id) => {
+    engine.drop(id)
+    if (loadedId !== id || !store.get(isPlayingAtom)) return
+    if (refusedId !== id) {
+      refusedId = id
+      refusedTries = 0
+    }
+    if (refusedTries >= 2) return
+    refusedTries++
+    loadCurrent({ startAt: el().currentTime, fresh: false })
+  })
   window.zsound.onCommand((cmd) => {
     if (cmd === 'toggle') store.set(isPlayingAtom, (p) => !p)
     else if (cmd === 'next') next()

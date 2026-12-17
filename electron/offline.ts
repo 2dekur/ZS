@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import { seal, open } from './vault'
+import { refreshVisitor } from './ytmusic'
 import { resolve } from './zsengine'
 import { pick, describe, type Quality, type StreamMeta } from './zsquality'
 import { parseRange } from './zsbuffer'
@@ -78,10 +79,29 @@ async function download({ track, quality }: { track: Track; quality: Quality }) 
   const id = track.id
   try {
     notify({ id, status: 'downloading', progress: 0 })
-    const r = await resolve(id)
-    const f = r && pick(r, quality)
-    if (!r || !f?.size) throw new Error('no stream')
-    const res = await net.fetch(f.url, { headers: { ...f.headers, Range: `bytes=0-${f.size - 1}` } })
+    const ask = async (force: boolean, excludeUa?: string) => {
+      const r = await resolve(id, { force })
+      const pool = excludeUa ? { ...r!, formats: r?.formats.filter((x) => x.headers['User-Agent'] !== excludeUa) ?? [] } : r
+      const f = pool && pool.formats.length ? pick(pool, quality) : null
+      if (!r || !f?.size) throw new Error('no stream')
+      return {
+        r,
+        f,
+        res: await net.fetch(f.url, {
+          headers: { ...f.headers, Range: `bytes=0-${f.size - 1}` },
+          signal: AbortSignal.timeout(60_000),
+        }),
+      }
+    }
+    let { r, f, res } = await ask(false)
+    if (res.status === 403 || res.status === 410) { // refused to this YouTube session: try refreshed session, then alternate client
+      await refreshVisitor().catch(() => null)
+      ;({ r, f, res } = await ask(true))
+      if (res.status === 403 || res.status === 410) {
+        const alt = await ask(true, f.headers['User-Agent']).catch(() => null)
+        if (alt) ({ r, f, res } = alt)
+      }
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const chunks: Buffer[] = []
     let got = 0
@@ -96,6 +116,7 @@ async function download({ track, quality }: { track: Track; quality: Quality }) 
       if (pct > shown) notify({ id, status: 'downloading', progress: (shown = pct) })
     }
     const data = Buffer.concat(chunks)
+    if (data.length < f.size) throw new Error(`incomplete download (${data.length}/${f.size})`)
     fs.writeFileSync(`${fileOf(id)}.tmp`, seal(key, data))
     fs.renameSync(`${fileOf(id)}.tmp`, fileOf(id))
     index[id] = { track, size: data.length, mime: f.mime || 'audio/webm', meta: describe(r, f, quality), savedAt: Date.now() }
@@ -117,13 +138,22 @@ export function remove(id: string) {
 
 // Decrypts once per track (AES-CTR, a few ms for a song) and answers Range requests from memory.
 export function serve(id: string, rangeHeader: string | null): Response {
-  if (cache?.id !== id) cache = { id, data: open(key, fs.readFileSync(fileOf(id))) }
+  const entry = index[id]
+  if (!entry) return new Response('not found', { status: 404 })
+  if (cache?.id !== id) {
+    try {
+      cache = { id, data: open(key, fs.readFileSync(fileOf(id))) }
+    } catch {
+      return new Response('offline read error', { status: 500 })
+    }
+  }
   const data = cache.data
   const [start, end] = parseRange(rangeHeader, data.length)
+  if (!data.length || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${data.length}` } })
   return new Response(new Uint8Array(data.subarray(start, end + 1)), {
     status: 206,
     headers: {
-      'Content-Type': index[id].mime,
+      'Content-Type': entry.mime,
       'Content-Length': String(end - start + 1),
       'Content-Range': `bytes ${start}-${end}/${data.length}`,
       'Accept-Ranges': 'bytes',

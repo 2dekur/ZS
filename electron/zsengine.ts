@@ -109,24 +109,49 @@ function expiryOf(formats: { url: string }[]): number {
 }
 
 async function resolveFresh(videoId: string): Promise<Resolved | null> {
+  let gotHttp = false
+  const askPlayer = async (c: Client, v: string | null) => {
+    try {
+      const j = await player(c, videoId, v)
+      gotHttp = true
+      return j
+    } catch (e) {
+      if (/HTTP \d+/.test(String((e as Error)?.message))) gotHttp = true
+      return null
+    }
+  }
   let visitor = await ensureVisitor().catch(() => null)
-  const [vis, ios] = await Promise.allSettled([player(VISIONOS, videoId, visitor), player(IOS_PRODUCER, videoId)])
-  let vj = vis.status === 'fulfilled' ? vis.value : null
-  const ij = ios.status === 'fulfilled' ? ios.value : null
-  if (vj?.playabilityStatus?.status === 'LOGIN_REQUIRED') {
+  let [vj, ij] = await Promise.all([askPlayer(VISIONOS, visitor), askPlayer(IOS_PRODUCER, visitor)])
+  const needVis = vj?.playabilityStatus?.status === 'LOGIN_REQUIRED'
+  const needIos = ij?.playabilityStatus?.status === 'LOGIN_REQUIRED'
+  if (needVis || needIos) {
     visitor = await refreshVisitor().catch(() => null)
-    vj = await player(VISIONOS, videoId, visitor).catch(() => null)
+    ;[vj, ij] = await Promise.all([
+      needVis ? askPlayer(VISIONOS, visitor) : Promise.resolve(vj),
+      needIos ? askPlayer(IOS_PRODUCER, visitor) : Promise.resolve(ij),
+    ])
   }
   let visF = playable(vj) ? parseFormats(vj, ua(VISIONOS)) : []
+  let vrF: AudioFormat[] = []
+  let triedVr = false
   if (!visF.length) {
-    const vr = await player(ANDROID_VR, videoId, visitor).catch(() => null)
+    triedVr = true
+    const vr = await askPlayer(ANDROID_VR, visitor)
     if (playable(vr)) visF = parseFormats(vr, ua(ANDROID_VR))
   }
   const iosF = playable(ij) ? parseFormats(ij, ua(IOS_PRODUCER)) : []
-  const formats = [...visF, ...iosF.filter((f) => !visF.some((v) => v.itag === f.itag))]
+  if (!iosF.length && visF.length && !triedVr) {
+    const vr = await askPlayer(ANDROID_VR, visitor)
+    if (playable(vr)) vrF = parseFormats(vr, ua(ANDROID_VR))
+  }
+  const backupF = iosF.length ? iosF : vrF
+  // Opus from one client, AAC from the other: when YouTube refuses one, the other still plays.
+  const formats = [...visF.filter((f) => !backupF.some((i) => i.itag === f.itag)), ...backupF]
   const loudnessDb = num(ij?.playerConfig?.audioConfig?.loudnessDb) ?? num(vj?.playerConfig?.audioConfig?.loudnessDb)
   if (formats.length) return { formats, loudnessDb, expires: expiryOf(formats), engine: 'zs' }
 
+  // Do not spawn yt-dlp when the PC has no network connection.
+  if (!gotHttp) return null
   const fb = await fallbackFormats(videoId)
   if (fb?.length) return { formats: fb, loudnessDb, expires: expiryOf(fb), engine: 'fallback' }
   return null
@@ -152,7 +177,7 @@ export async function resolveVideo(id: string, force = false): Promise<VideoForm
     if (!formats.length) throw new Error('no video format')
     return formats
   }
-  const formats = await Promise.any([ask(VISIONOS), ask(IOS_PRODUCER)]).catch(() => [])
+  const formats = await Promise.any([ask(VISIONOS), ask(IOS_PRODUCER), ask(ANDROID_VR)]).catch(() => [])
   if (formats.length) videoCache.set(id, { formats, expires: expiryOf(formats) })
   if (videoCache.size > 50) videoCache.delete(videoCache.keys().next().value!)
   return formats
@@ -200,7 +225,7 @@ export function resolve(videoId: string, opts: { force?: boolean } = {}): Promis
   const hit = cache.get(videoId)
   if (!opts.force && hit && hit.expires > Date.now()) return Promise.resolve(hit)
   const running = inflight.get(videoId)
-  if (running) return running
+  if (!opts.force && running) return running
   const p = resolveFresh(videoId)
     .then((r) => {
       if (r) { remember(videoId, r); scheduleSave() } else cache.delete(videoId)
@@ -210,7 +235,9 @@ export function resolve(videoId: string, opts: { force?: boolean } = {}): Promis
       console.error('[zs-engine]', videoId, (e as Error).message)
       return null
     })
-    .finally(() => inflight.delete(videoId))
+    .finally(() => {
+      if (inflight.get(videoId) === p) inflight.delete(videoId)
+    })
   inflight.set(videoId, p)
   return p
 }

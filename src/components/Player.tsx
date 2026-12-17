@@ -16,38 +16,69 @@ import { useT } from '../i18n'
 
 export function Seekbar() {
   const [time, setTime] = useState(current().currentTime)
-  const [duration, setDuration] = useState(current().duration || 0)
+  const [duration, setDuration] = useState(() => (Number.isFinite(current().duration) ? current().duration : 0))
   const [buffered, setBuffered] = useState(0)
   const [drag, setDrag] = useState<number | null>(null)
+  const dragRef = useRef<number | null>(null)
   const barRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    let raf = 0
     const onTime = () => {
       const a = current()
-      setTime(a.currentTime)
+      if (dragRef.current === null) setTime(a.currentTime)
       setBuffered(a.buffered.length ? a.buffered.end(a.buffered.length - 1) : 0)
     }
     const onDur = () => setDuration(Number.isFinite(current().duration) ? current().duration : 0)
-    const onEmpty = () => { setTime(0); setBuffered(0) }
-    const subs: [string, () => void][] = [['timeupdate', onTime], ['progress', onTime], ['durationchange', onDur], ['emptied', onEmpty]]
+    const onEmpty = () => { setTime(0); setBuffered(0); cancelAnimationFrame(raf) }
+    const loop = () => {
+      const a = current()
+      if (dragRef.current === null) setTime(a.currentTime)
+      raf = a.paused ? 0 : requestAnimationFrame(loop)
+    }
+    const onPlay = () => { cancelAnimationFrame(raf); loop() }
+    const onPause = () => { cancelAnimationFrame(raf); onTime() }
+    const onSeeked = () => { onTime() }
+    const subs: [string, () => void][] = [
+      ['timeupdate', onTime], ['progress', onTime], ['durationchange', onDur], ['loadedmetadata', onDur],
+      ['emptied', onEmpty], ['playing', onPlay], ['pause', onPause], ['ended', onPause], ['seeked', onSeeked],
+    ]
     for (const [type, fn] of subs) events.addEventListener(type, fn)
-    return () => { for (const [type, fn] of subs) events.removeEventListener(type, fn) }
+    if (!current().paused) loop()
+    return () => {
+      cancelAnimationFrame(raf)
+      for (const [type, fn] of subs) events.removeEventListener(type, fn)
+    }
   }, [])
 
   const pctAt = (clientX: number) => {
     const r = barRef.current!.getBoundingClientRect()
+    if (r.width <= 0) return 0
     return Math.max(0, Math.min(1, (clientX - r.left) / r.width))
   }
   const onDown = (e: React.PointerEvent) => {
     if (!duration) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag(pctAt(e.clientX))
+    const p = pctAt(e.clientX)
+    dragRef.current = p
+    setDrag(p)
   }
-  const onMove = (e: React.PointerEvent) => { if (drag !== null) setDrag(pctAt(e.clientX)) }
+  const onMove = (e: React.PointerEvent) => {
+    if (dragRef.current === null) return
+    const p = pctAt(e.clientX)
+    dragRef.current = p
+    setDrag(p)
+  }
   const onUp = (e: React.PointerEvent) => {
-    if (drag === null) return
-    seek(pctAt(e.clientX) * duration)
-    setTime(pctAt(e.clientX) * duration)
+    if (dragRef.current === null) return
+    const t = pctAt(e.clientX) * duration
+    seek(t)
+    setTime(t)
+    dragRef.current = null
+    setDrag(null)
+  }
+  const onCancel = () => {
+    dragRef.current = null
     setDrag(null)
   }
 
@@ -55,7 +86,7 @@ export function Seekbar() {
   return (
     <div className="flex items-center gap-2 w-full">
       <span className="text-[11px] text-zs-muted w-10 text-right tabular-nums">{formatTime(drag !== null ? drag * duration : time)}</span>
-      <div ref={barRef} className="group relative flex-1 h-4 flex items-center cursor-pointer" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}>
+      <div ref={barRef} className="group relative flex-1 h-4 flex items-center cursor-pointer" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
         {/* Moved with transforms: four updates a second, none of them lays the page out again. */}
         <div className="relative w-full h-1 rounded-full bg-white/10 overflow-hidden">
           <div className="absolute inset-0 bg-white/10" style={{ transform: `translateX(${duration ? (buffered / duration) * 100 - 100 : -100}%)` }} />
@@ -106,8 +137,13 @@ function MoreMenu() {
   useEffect(() => {
     if (!open) return
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [open])
 
   const pick = (min: number | 'track' | null) => {
@@ -139,7 +175,7 @@ function MoreMenu() {
           <div className="h-px bg-white/10 my-1" />
           <div className="px-3 pt-1 pb-1 text-xs font-semibold text-zs-muted">{t('sp.title')}</div>
           <div className="flex gap-1 px-2 pb-1.5">
-            {[0.75, 1, 1.25, 1.5].map((r) => (
+            {[0.75, 1, 1.15, 1.25, 1.5].map((r) => (
               <button key={r} type="button" onClick={() => setSettings((s) => ({ ...s, speed: r }))} className={`chip flex-1 !px-0 text-center ${speed === r ? 'on' : ''}`}>{r}×</button>
             ))}
           </div>
@@ -190,7 +226,11 @@ export function QualityLabel() {
     )
   }
   const zs = meta.quality === 'zs'
-  const detail = `${meta.codec} ${meta.kbps} kbps · ${meta.sampleRate ? `${meta.sampleRate / 1000} kHz` : ''}${meta.engine === 'zs' ? ' · ZS Engine' : ''}`
+  const detail = [
+    `${meta.codec} ${meta.kbps} kbps`,
+    meta.sampleRate ? `${meta.sampleRate / 1000} kHz` : '',
+    meta.engine === 'zs' ? 'ZS Engine' : '',
+  ].filter(Boolean).join(' · ')
   return (
     <span title={detail} className={`text-[11px] font-medium whitespace-nowrap ${zs ? 'text-zs-accent-light' : 'text-zs-muted'}`}>
       {t(`q.${meta.quality}` as const)}

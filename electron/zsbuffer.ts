@@ -65,7 +65,7 @@ export const setTroubleLog = (fn: (what: string) => void) => { onTrouble = fn }
 
 /** Finds a new address for the same file. Some addresses serve the first seconds, then refuse the rest (HTTP 403)
     however often they are asked: the song used to stay loading there. */
-let freshAddress = async (_key: string): Promise<AudioFormat | null> => null
+let freshAddress = async (_key: string, _attempt: number): Promise<AudioFormat | null> => null
 export const setFreshAddress = (fn: typeof freshAddress) => { freshAddress = fn }
 
 async function* fetchBytes(url: string, headers: Record<string, string>, strict: boolean) {
@@ -97,7 +97,7 @@ async function run(e: Entry, key: string) {
   const t0 = Date.now()
   const b0 = e.received
   let retries = 0
-  let renewed = false
+  let renewals = 0
   try {
     while (e.received < Math.min(e.limit, e.size)) {
       const end = Math.min(e.limit, e.size) - 1
@@ -114,9 +114,10 @@ async function run(e: Entry, key: string) {
         retries++
         onTrouble(`${key} ${(err as Error).message}, try ${retries}: ${e.received >> 10} of ${e.size >> 10} KB after ${Date.now() - t0} ms`)
         if (/^HTTP (403|410)$/.test((err as Error).message)) {
-          const f = renewed ? null : await freshAddress(key)
+          // 1: a new address. 2: one from a new YouTube session. 3: refused for good (the app picks another source).
+          let f: AudioFormat | null = null
+          while (renewals < 3 && f?.size !== e.size) f = await freshAddress(key, ++renewals)
           if (f?.size !== e.size) throw err // refused again, or another file: its bytes would not follow on
-          renewed = true
           e.url = f.url
           e.headers = f.headers
         }
@@ -185,12 +186,14 @@ export function serve(key: string, f: AudioFormat, rangeHeader: string | null): 
   let pos = start
   e.readers++
   let released = false
+  let cancelled = false
+  let waiter: (() => void) | null = null
   const release = () => { if (!released) { released = true; e.readers--; e.lastUsed = Date.now() } }
 
   const body = new ReadableStream<Uint8Array>({
     async pull(ctrl) {
       try {
-        while (pos <= end) {
+        while (pos <= end && !cancelled) {
           if (pos < e.received) {
             const stop = Math.min(e.received, end + 1, pos + 256 * 1024)
             ctrl.enqueue(new Uint8Array(e.data.subarray(pos, stop)))
@@ -198,31 +201,45 @@ export function serve(key: string, f: AudioFormat, rangeHeader: string | null): 
             return
           }
           if (e.error || (!e.task && e.received < e.size)) {
+            if (e.error && /^HTTP (403|410)$/.test(e.error.message)) throw e.error
             // Download stopped early: finish this response straight from the network.
             for await (const value of fetchBytes(e.url, { ...e.headers, Range: `bytes=${pos}-${end}` }, false)) {
+              if (cancelled) return
               ctrl.enqueue(value)
               pos += value.byteLength
             }
             break
           }
-          await new Promise<void>((r) => e.waiters.add(r))
+          await new Promise<void>((r) => {
+            waiter = r
+            e.waiters.add(r)
+          })
+          waiter = null
         }
         release()
-        ctrl.close()
+        if (!cancelled) ctrl.close()
       } catch (err) {
         release()
-        ctrl.error(err)
+        if (!cancelled) ctrl.error(err)
       }
     },
-    cancel() { release() },
+    cancel() {
+      cancelled = true
+      if (waiter) {
+        e.waiters.delete(waiter)
+        waiter = null
+      }
+      release()
+    },
   })
 
+  const fullRange = rangeHeader === null && start === 0 && end === e.size - 1
   return new Response(body, {
-    status: 206,
+    status: fullRange ? 200 : 206,
     headers: {
       'Content-Type': e.mime,
       'Content-Length': String(end - start + 1),
-      'Content-Range': `bytes ${start}-${end}/${e.size}`,
+      ...(fullRange ? {} : { 'Content-Range': `bytes ${start}-${end}/${e.size}` }),
       'Accept-Ranges': 'bytes',
       'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-store',

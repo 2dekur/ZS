@@ -9,10 +9,16 @@ import { useT } from '../i18n'
 import type { ArtistPage } from '../types'
 
 const cache = new Map<string, ArtistPage>()
+function cacheArtist(id: string, p: ArtistPage) {
+  cache.delete(id)
+  cache.set(id, p)
+  if (cache.size > 40) cache.delete(cache.keys().next().value!)
+}
 
 export default function ArtistView({ id }: { id: string }) {
   const [page, setPage] = useState<ArtistPage | undefined>(cache.get(id))
   const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const playContext = useSetAtom(playContextAtom)
   const playMix = useSetAtom(playMixAtom)
   const setShuffle = useSetAtom(shuffleAtom)
@@ -24,16 +30,23 @@ export default function ArtistView({ id }: { id: string }) {
 
   useEffect(() => {
     setFailed(false)
-    if (cache.has(id)) return setPage(cache.get(id))
+    if (attempt === 0 && cache.has(id)) return setPage(cache.get(id))
     setPage(undefined)
     let live = true
     window.zsound.artist(id)
-      .then((p) => { cache.set(id, p); if (live) setPage(p) })
+      .then((p) => { cacheArtist(id, p); if (live) setPage(p) })
       .catch(() => { if (live) setFailed(true) })
     return () => { live = false }
-  }, [id])
+  }, [id, attempt])
 
-  if (failed) return <p className="view-pad text-sm text-zs-muted">{t('col.loadFail')}</p>
+  if (failed) {
+    return (
+      <div className="view-pad flex flex-col items-start gap-3">
+        <p className="text-sm text-zs-muted">{t('col.loadFail')}</p>
+        <button type="button" onClick={() => setAttempt((a) => a + 1)} className="chip h-9 px-4 text-sm">{t('err.retry')}</button>
+      </div>
+    )
+  }
   if (!page) {
     return (
       <div className="view-pad space-y-4">

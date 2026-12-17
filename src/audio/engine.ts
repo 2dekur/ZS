@@ -10,9 +10,9 @@ import { loudnessOf } from './edges'
 // Graph: deck.el → source → level (per-track loudness) → fade → compLow → compHigh → dry → out
 //                                                                               ↘ preamp → EQ → wet → out
 // `gain`: the song's volume level, fixed when it starts (a level that changed mid-song would be heard).
-interface Deck { el: HTMLAudioElement; level: GainNode; fade: GainNode; id: string | null; quality: string; gain: number }
+interface Deck { el: HTMLAudioElement; level: GainNode; fade: GainNode; id: string | null; quality: string; gain: number; seekCleanup?: () => void }
 
-const FORWARDED = ['timeupdate', 'progress', 'durationchange', 'emptied', 'playing', 'waiting', 'ended', 'error', 'loadedmetadata', 'pause'] as const
+const FORWARDED = ['timeupdate', 'progress', 'durationchange', 'emptied', 'playing', 'waiting', 'ended', 'error', 'loadedmetadata', 'pause', 'seeked'] as const
 
 /** Events from whichever deck is playing (the Player and controller listen here). */
 export const events = new EventTarget()
@@ -292,14 +292,25 @@ export function refreshLevel(id: string) {
   if (changed) apply()
 }
 
+let loads = 0 // makes each load's address its own: a song loaded again may come from another source
 function prepareDeck(d: Deck, videoId: string, quality: string, startAt: number) {
+  d.seekCleanup?.()
+  d.seekCleanup = undefined
   d.id = videoId
   d.quality = quality
   d.gain = levelFor(videoId)
   if (ctx) d.level.gain.value = levelOf(d)
-  d.el.src = `zsa://stream/${videoId}?q=${quality}`
+  const token = ++loads
+  d.el.src = `zsa://stream/${videoId}?q=${quality}&n=${token}`
   d.el.playbackRate = d.el.defaultPlaybackRate
-  if (startAt > 0) d.el.addEventListener('loadedmetadata', () => { d.el.currentTime = startAt }, { once: true })
+  if (startAt > 0) {
+    const onMeta = () => {
+      d.seekCleanup = undefined
+      if (d.id === videoId) d.el.currentTime = startAt
+    }
+    d.el.addEventListener('loadedmetadata', onMeta, { once: true })
+    d.seekCleanup = () => d.el.removeEventListener('loadedmetadata', onMeta)
+  }
 }
 
 /** Loads a track on the playing deck (normal play, skip, quality change). */
@@ -339,27 +350,56 @@ function deckOf(videoId: string, quality?: string): number | null {
   const i = decks.findIndex((d, k) => k !== active && d.id === videoId && (!quality || d.quality === quality) && d.el.src)
   return i < 0 ? null : i
 }
-export const has = (videoId: string) => deckOf(videoId) !== null
+/** Empties the waiting decks that hold this song: what they were reading stopped. */
+export function drop(videoId: string) {
+  for (const [i, d] of decks.entries()) {
+    if (i === active || d.id !== videoId) continue
+    d.seekCleanup?.()
+    d.seekCleanup = undefined
+    d.id = null
+    d.el.removeAttribute('src')
+    d.el.load()
+  }
+}
+export const has = (videoId: string, quality?: string) => deckOf(videoId, quality) !== null
 
 /** Switches to the deck holding `videoId` (from `startAt`): crossfades over `seconds` (equal power), or cuts with no gap at 0. */
-export async function handoff(seconds: number, videoId: string, startAt = 0) {
+export async function handoff(seconds: number, videoId: string, startAt = 0, quality?: string) {
   const c = graph()
-  const target = deckOf(videoId)
+  const target = deckOf(videoId, quality)
   if (target === null) throw new Error('not loaded')
   const fromIndex = active
   const from = decks[active]
   const to = decks[target]
+  const now = c.currentTime
+  for (const [i, d] of decks.entries()) {
+    if (i !== target && i !== fromIndex) {
+      d.el.pause()
+      d.fade.gain.cancelScheduledValues(0)
+      d.fade.gain.setValueAtTime(0, now)
+    }
+  }
   active = target
   retired = fromIndex
-  if (Math.abs(to.el.currentTime - startAt) > 0.1) to.el.currentTime = startAt
-  const now = c.currentTime
-  from.fade.gain.cancelScheduledValues(now)
-  to.fade.gain.cancelScheduledValues(now)
+  to.seekCleanup?.()
+  to.seekCleanup = undefined
+  if (to.el.readyState >= 1) {
+    if (Math.abs(to.el.currentTime - startAt) > 0.1) to.el.currentTime = startAt
+  } else if (startAt > 0) {
+    const onMeta = () => {
+      to.seekCleanup = undefined
+      if (to.id === videoId) to.el.currentTime = startAt
+    }
+    to.el.addEventListener('loadedmetadata', onMeta, { once: true })
+    to.seekCleanup = () => to.el.removeEventListener('loadedmetadata', onMeta)
+  }
+  const start = from.fade.gain.value
+  from.fade.gain.cancelScheduledValues(0)
+  to.fade.gain.cancelScheduledValues(0)
   if (seconds > 0.05) {
     const steps = 64
     const fadeIn = new Float32Array(steps)
     const fadeOut = new Float32Array(steps)
-    const start = from.fade.gain.value
     for (let i = 0; i < steps; i++) {
       const x = i / (steps - 1)
       fadeIn[i] = Math.sin((x * Math.PI) / 2)
@@ -373,8 +413,19 @@ export async function handoff(seconds: number, videoId: string, startAt = 0) {
   }
   for (const type of ['durationchange', 'timeupdate'] as const) events.dispatchEvent(new Event(type))
   clearTimeout(idleTimer)
-  await c.resume()
-  await to.el.play()
+  try {
+    await c.resume()
+    await to.el.play()
+  } catch (err) {
+    active = fromIndex
+    retired = null
+    const revertAt = c.currentTime
+    to.fade.gain.cancelScheduledValues(0)
+    from.fade.gain.cancelScheduledValues(0)
+    to.fade.gain.setValueAtTime(0, revertAt)
+    from.fade.gain.setValueAtTime(1, revertAt)
+    throw err
+  }
   apply()
   clearTimeout(fadeTimer)
   // The deck we left stays loaded (paused) so going back is instant. A hard cut stops it right away.
@@ -383,11 +434,15 @@ export async function handoff(seconds: number, videoId: string, startAt = 0) {
 }
 
 export function unload() {
+  for (const d of decks) {
+    d.seekCleanup?.()
+    d.seekCleanup = undefined
+    d.id = null
+  }
   for (const el of els) {
     el.removeAttribute('src')
     el.load()
   }
-  for (const d of decks) d.id = null
 }
 
 // Build the graph at launch but keep it suspended: first play skips AudioContext setup, idle costs no CPU.

@@ -36,16 +36,28 @@ export default function ClipVideo({ id }: { id: string }) {
         if (Date.now() - jumped < (a.paused ? 200 : 2000)) return
         jumped = Date.now()
         v.currentTime = engine.heardTime()
-      } else v.playbackRate = a.playbackRate * (Math.abs(gap) > 0.04 ? 1 + Math.max(-0.25, Math.min(0.25, gap)) : 1)
+      } else {
+        v.playbackRate = Math.max(0.5, Math.min(2.5, a.playbackRate * (Math.abs(gap) > 0.04 ? 1 + Math.max(-0.25, Math.min(0.25, gap)) : 1)))
+      }
     }
     v.src = src
-    const onSeek = () => { jumped = 0; setSize(sizeName(v.videoWidth, v.videoHeight)); setRatio(v.videoWidth / v.videoHeight); sync() }
+    const onSeek = () => {
+      jumped = 0
+      if (v.videoWidth > 0 && v.videoHeight > 0) {
+        setSize(sizeName(v.videoWidth, v.videoHeight))
+        setRatio(v.videoWidth / v.videoHeight)
+      }
+      sync()
+    }
+    const onAudioSeeked = () => { jumped = 0; sync() }
     const types = ['timeupdate', 'playing', 'pause', 'waiting'] as const
     for (const type of types) engine.events.addEventListener(type, sync)
+    engine.events.addEventListener('seeked', onAudioSeeked)
     v.addEventListener('loadedmetadata', onSeek)
     sync()
     return () => {
       for (const type of types) engine.events.removeEventListener(type, sync)
+      engine.events.removeEventListener('seeked', onAudioSeeked)
       v.removeEventListener('loadedmetadata', onSeek)
       // Dropping the source stops the download at once.
       v.removeAttribute('src')
