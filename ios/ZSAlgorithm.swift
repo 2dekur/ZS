@@ -276,29 +276,31 @@ enum ZSAlgorithm {
             trackMap[p.track.id] = t
         }
 
-        let artists = artistMap
-            .map { name, v in
-                WrappedArtistStat(
-                    name: name,
-                    artistId: v.artistId,
-                    thumbnail: v.thumbnail,
-                    minutes: Int(v.minutes.rounded()),
-                    plays: v.plays
-                )
-            }
-            .sorted { $0.minutes == $1.minutes ? $0.plays > $1.plays : $0.minutes > $1.minutes }
-            .prefix(10)
+        let mappedArtists: [WrappedArtistStat] = artistMap.map { entry in
+            WrappedArtistStat(
+                name: entry.key,
+                artistId: entry.value.artistId,
+                thumbnail: entry.value.thumbnail,
+                minutes: Int(entry.value.minutes.rounded()),
+                plays: entry.value.plays
+            )
+        }
+        let sortedArtists = mappedArtists.sorted { a, b in
+            a.minutes == b.minutes ? a.plays > b.plays : a.minutes > b.minutes
+        }
+        let artists = Array(sortedArtists.prefix(10))
 
-        let tracks = trackMap.values
-            .map { v in
-                WrappedTrackStat(
-                    track: v.track,
-                    plays: v.plays,
-                    minutes: Int(v.minutes.rounded())
-                )
-            }
-            .sorted { $0.plays == $1.plays ? $0.minutes > $1.minutes : $0.plays > $1.plays }
-            .prefix(20)
+        let mappedTracks: [WrappedTrackStat] = trackMap.values.map { v in
+            WrappedTrackStat(
+                track: v.track,
+                plays: v.plays,
+                minutes: Int(v.minutes.rounded())
+            )
+        }
+        let sortedTracks = mappedTracks.sorted { a, b in
+            a.plays == b.plays ? a.minutes > b.minutes : a.plays > b.plays
+        }
+        let tracks = Array(sortedTracks.prefix(20))
 
         let maxHourSecs = hours.max() ?? 0
         let topHour = maxHourSecs > 0 ? hours.firstIndex(of: maxHourSecs) : nil
@@ -307,8 +309,8 @@ enum ZSAlgorithm {
             minutes: Int((Double(totalSecs) / 60.0).rounded()),
             plays: filtered.count,
             distinctArtists: artistMap.count,
-            artists: Array(artists),
-            tracks: Array(tracks),
+            artists: artists,
+            tracks: tracks,
             topHour: topHour
         )
     }
@@ -322,11 +324,11 @@ enum ZSAlgorithm {
             if p.at > c.last { c.last = p.at }
             counts[p.track.id] = c
         }
-        return counts.values
-            .filter { $0.plays >= 3 }
-            .sorted { $0.plays == $1.plays ? $0.last > $1.last : $0.plays > $1.plays }
-            .prefix(limit)
-            .map(\.track)
+        let frequent = counts.values.filter { $0.plays >= 3 }
+        let sorted = frequent.sorted { a, b in
+            a.plays == b.plays ? a.last > b.last : a.plays > b.plays
+        }
+        return sorted.prefix(limit).map(\.track)
     }
 
     static func momentTracks(log: [PlayRecord], liked: [Track], now: Date = Date(), limit: Int = 20) -> [Track] {
@@ -370,11 +372,9 @@ enum ZSAlgorithm {
             pool[t.id] = (t, prev + 5)
         }
 
-        return pool.values
-            .filter { !recentIds.contains($0.track.id) }
-            .sorted { $0.score > $1.score }
-            .prefix(limit)
-            .map(\.track)
+        let filteredPool = pool.values.filter { !recentIds.contains($0.track.id) }
+        let sortedPool = filteredPool.sorted { $0.score > $1.score }
+        return sortedPool.prefix(limit).map(\.track)
     }
 
     static func zsMixSeeds(log: [PlayRecord], liked: [Track], recent: [Track], now: Date = Date(), count: Int = 6) -> [Track] {
