@@ -10,6 +10,9 @@ struct HomeView: View {
     @State private var shelves: [Shelf] = []
     @State private var tonMixTracks: [Track] = []
     @State private var tonMixKey: String = ""
+    @State private var becauseYouListenTitle: String = ""
+    @State private var becauseYouListenTracks: [Track] = []
+    @State private var becauseKey: String = ""
     @State private var isLoading = false
     @State private var loadError: String?
 
@@ -133,6 +136,11 @@ struct HomeView: View {
                     .padding(.horizontal, 16)
                 }
 
+                // Conçu pour toi (Découvertes de la semaine, Mix du moment, En boucle, Favoris oubliés)
+                if !library.likes.isEmpty || !library.recents.isEmpty {
+                    forYouSection(p: p)
+                }
+
                 // ZS Mix Shelf (daily seeds + Zsound blue gradient + vector Z glyph)
                 if !mixes.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
@@ -196,6 +204,17 @@ struct HomeView: View {
                         onOpenCollection: { nav.push(.collection($0)) },
                         onPlayTrack: { idx in
                             player.playList(tonMixTracks, startAt: idx, source: PlaySource(title: "Ton mix ZS", kind: .mix))
+                        }
+                    )
+                }
+
+                // "Parce que tu écoutes [Artiste]"
+                if !becauseYouListenTracks.isEmpty, !becauseYouListenTitle.isEmpty {
+                    ShelfView(
+                        shelf: Shelf(id: "home-because", title: "Parce que tu écoutes \(becauseYouListenTitle)", tracks: becauseYouListenTracks),
+                        onOpenCollection: { nav.push(.collection($0)) },
+                        onPlayTrack: { idx in
+                            player.playList(becauseYouListenTracks, startAt: idx, source: PlaySource(title: "Parce que tu écoutes \(becauseYouListenTitle)", kind: .mix))
                         }
                     )
                 }
@@ -356,21 +375,147 @@ struct HomeView: View {
         isLoading = false
     }
 
+    @ViewBuilder
+    private func forYouSection(p: ZSPalette) -> some View {
+        let repeatTracks = library.onRepeatTracks()
+        let forgottenTracks = library.forgottenTracks()
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Conçu pour toi")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundColor(p.textPrimary)
+                .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    forYouCard(
+                        title: "Découvertes de la semaine",
+                        subtitle: "Pépites personnalisées",
+                        icon: "sparkles",
+                        colors: [Color(hex: "16B8A6"), p.accent]
+                    ) {
+                        nav.push(.discoverWeekly)
+                    }
+
+                    forYouCard(
+                        title: DayMoment.current().titleFR,
+                        subtitle: "Adapté à cette heure",
+                        icon: "sun.max.fill",
+                        colors: [Color(red: 0.28, green: 0.45, blue: 1.0), p.violet]
+                    ) {
+                        nav.push(.momentMix)
+                    }
+
+                    if !repeatTracks.isEmpty {
+                        forYouCard(
+                            title: "En boucle",
+                            subtitle: pluralFR(repeatTracks.count, "titre"),
+                            icon: "repeat",
+                            colors: [p.accent, Color(red: 0.09, green: 0.20, blue: 0.56)]
+                        ) {
+                            nav.push(.onRepeat)
+                        }
+                    }
+
+                    if !forgottenTracks.isEmpty {
+                        forYouCard(
+                            title: "Favoris oubliés",
+                            subtitle: pluralFR(forgottenTracks.count, "titre"),
+                            icon: "clock.arrow.circlepath",
+                            colors: [p.violet.opacity(0.9), Color(red: 0.08, green: 0.12, blue: 0.25)]
+                        ) {
+                            nav.push(.forgotten)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func forYouCard(
+        title: String,
+        subtitle: String,
+        icon: String,
+        colors: [Color],
+        action: @escaping () -> Void
+    ) -> some View {
+        let p = theme.palette
+        return Button {
+            Haptics.light()
+            action()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .bottomLeading) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    VStack(alignment: .leading) {
+                        HStack {
+                            ZLogoGlyph()
+                                .stroke(.white.opacity(0.95), style: StrokeStyle(lineWidth: 3.4, lineCap: .round, lineJoin: .round))
+                                .frame(width: 15, height: 15)
+                            Spacer()
+                            Image(systemName: icon)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+                        Spacer()
+                        Text(title)
+                            .font(.system(size: 15.5, weight: .heavy))
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .padding(11)
+                }
+                .frame(width: 148, height: 148)
+                .shadow(color: .black.opacity(0.32), radius: 10, y: 5)
+
+                Text(subtitle)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(p.textMuted)
+                    .lineLimit(1)
+            }
+            .frame(width: 148, alignment: .leading)
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
     private func loadTonMix(force: Bool) async {
-        guard let seed = library.recents.first ?? library.likes.first else { return }
-        let key = "\(seed.id):\(library.algoMode.rawValue)"
-        if !force && tonMixKey == key && !tonMixTracks.isEmpty { return }
-        let mix = await YouTube.buildMix(
-            seed: seed,
-            profile: library.listenerProfile(),
-            liked: library.likes,
-            recent: library.recents,
-            mode: library.algoMode,
-            limit: 16
-        )
-        if !mix.isEmpty {
-            tonMixKey = key
-            tonMixTracks = mix
+        let profile = library.listenerProfile()
+        if let seed = library.recents.first ?? library.likes.first {
+            let key = "\(seed.id):\(library.algoMode.rawValue)"
+            if force || tonMixKey != key || tonMixTracks.isEmpty {
+                let mix = await YouTube.buildMix(
+                    seed: seed,
+                    profile: profile,
+                    liked: library.likes,
+                    recent: library.recents,
+                    mode: library.algoMode,
+                    limit: 16
+                )
+                if !mix.isEmpty {
+                    tonMixKey = key
+                    tonMixTracks = mix
+                }
+            }
+        }
+        if let top = library.topTasteSeed() {
+            let bKey = "\(top.seed.id):\(top.artistName)"
+            if force || becauseKey != bKey || becauseYouListenTracks.isEmpty {
+                let mix = await YouTube.buildMix(
+                    seed: top.seed,
+                    profile: profile,
+                    liked: library.likes,
+                    recent: library.recents,
+                    mode: .balanced,
+                    limit: 14
+                )
+                if !mix.isEmpty {
+                    becauseKey = bKey
+                    becauseYouListenTitle = top.artistName
+                    becauseYouListenTracks = mix
+                }
+            }
         }
     }
 }

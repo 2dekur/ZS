@@ -17,6 +17,9 @@ private struct LibraryPayload: Codable {
     var skippedArtists: [String: Int] = [:]
     var cachedHomeShelves: [Shelf] = []
     var cachedHomeAt: Date? = nil
+    var dislikedTrackIds: [String] = []
+    var discoverWeeklyWeek: Int? = nil
+    var discoverWeeklyTracks: [Track] = []
 
     init() {}
 
@@ -37,6 +40,9 @@ private struct LibraryPayload: Codable {
         skippedArtists = try c.decodeIfPresent([String: Int].self, forKey: .skippedArtists) ?? [:]
         cachedHomeShelves = try c.decodeIfPresent([Shelf].self, forKey: .cachedHomeShelves) ?? []
         cachedHomeAt = try c.decodeIfPresent(Date.self, forKey: .cachedHomeAt)
+        dislikedTrackIds = try c.decodeIfPresent([String].self, forKey: .dislikedTrackIds) ?? []
+        discoverWeeklyWeek = try c.decodeIfPresent(Int.self, forKey: .discoverWeeklyWeek)
+        discoverWeeklyTracks = try c.decodeIfPresent([Track].self, forKey: .discoverWeeklyTracks) ?? []
     }
 }
 
@@ -57,6 +63,9 @@ final class LibraryStore: ObservableObject {
     @Published var skippedArtists: [String: Int] = [:]
     @Published var cachedHomeShelves: [Shelf] = []
     @Published var cachedHomeAt: Date?
+    @Published var dislikedTrackIds: [String] = []
+    @Published var discoverWeeklyWeek: Int?
+    @Published var discoverWeeklyTracks: [Track] = []
 
     // Audio, playback & ZS algorithm preferences
     @Published var wifiQuality: AudioQuality {
@@ -83,7 +92,7 @@ final class LibraryStore: ObservableObject {
 
     private let fileURL: URL
     private var saveWorkItem: DispatchWorkItem?
-    private var daySeedCache: (day: Int, seeds: [Track])?
+    private var dayClusterCache: (day: Int, sig: Int, clusters: [MixCluster])?
 
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -127,6 +136,9 @@ final class LibraryStore: ObservableObject {
         skippedArtists = payload.skippedArtists
         cachedHomeShelves = payload.cachedHomeShelves
         cachedHomeAt = payload.cachedHomeAt
+        dislikedTrackIds = payload.dislikedTrackIds
+        discoverWeeklyWeek = payload.discoverWeeklyWeek
+        discoverWeeklyTracks = payload.discoverWeeklyTracks
     }
 
     private func scheduleSave() {
@@ -147,6 +159,9 @@ final class LibraryStore: ObservableObject {
         payload.skippedArtists = skippedArtists
         payload.cachedHomeShelves = cachedHomeShelves
         payload.cachedHomeAt = cachedHomeAt
+        payload.dislikedTrackIds = dislikedTrackIds
+        payload.discoverWeeklyWeek = discoverWeeklyWeek
+        payload.discoverWeeklyTracks = discoverWeeklyTracks
 
         let url = fileURL
         let work = DispatchWorkItem {
@@ -233,6 +248,33 @@ final class LibraryStore: ObservableObject {
         scheduleSave()
     }
 
+    func isDisliked(_ trackId: String) -> Bool {
+        dislikedTrackIds.contains(trackId)
+    }
+
+    @discardableResult
+    func toggleDislike(_ track: Track) -> Bool {
+        Haptics.light()
+        if let idx = dislikedTrackIds.firstIndex(of: track.id) {
+            dislikedTrackIds.remove(at: idx)
+            scheduleSave()
+            return false
+        } else {
+            dislikedTrackIds.insert(track.id, at: 0)
+            let artist = ZSAlgorithm.primaryArtist(track)
+            if !artist.isEmpty {
+                skippedArtists[artist, default: 0] += 1
+            }
+            scheduleSave()
+            return true
+        }
+    }
+
+    func clearDisliked() {
+        dislikedTrackIds = []
+        scheduleSave()
+    }
+
     func addListeningSeconds(_ seconds: Int) {
         guard seconds > 0 else { return }
         totalListeningSeconds += seconds
@@ -241,14 +283,72 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    func listenerProfile() -> ListenerProfile {
-        ListenerProfile(
-            likedArtists: Set(likes.map(ZSAlgorithm.primaryArtist)),
-            knownArtists: Set((likes + recents).map(ZSAlgorithm.primaryArtist)),
-            recentIds: Set(recents.prefix(30).map(\.id)),
+    func listenerProfile(session: SessionContext = SessionContext()) -> ListenerProfile {
+        ZSAlgorithm.buildTasteProfile(
+            log: playLog,
+            likes: likes,
+            playlists: playlists,
+            saved: saved,
+            recents: recents,
             skippedTracks: skippedTracks,
-            skippedArtists: skippedArtists
+            skippedArtists: skippedArtists,
+            dislikedTrackIds: Set(dislikedTrackIds),
+            session: session
         )
+    }
+
+    func topArtistAffinities(limit: Int = 6) -> [ArtistAffinityStat] {
+        ZSAlgorithm.topArtistAffinities(profile: listenerProfile(), log: playLog, likes: likes, recents: recents, limit: limit)
+    }
+
+    func topTasteSeed() -> (artistName: String, seed: Track)? {
+        let stats = topArtistAffinities(limit: 4)
+        let pool = likes + recents + playLog.reversed().map(\.track)
+        let currentTopArtist = recents.first.map(ZSAlgorithm.primaryArtist) ?? ""
+        for stat in stats {
+            if stats.count > 1 && stat.key == currentTopArtist { continue }
+            if let t = pool.first(where: { ZSAlgorithm.primaryArtist($0) == stat.key }) {
+                return (stat.name, t)
+            }
+        }
+        if let first = stats.first, let t = pool.first(where: { ZSAlgorithm.primaryArtist($0) == first.key }) {
+            return (first.name, t)
+        }
+        return nil
+    }
+
+    func discoverWeeklySeeds() -> [Track] {
+        let stats = topArtistAffinities(limit: 6)
+        let pool = likes + recents + playLog.reversed().map(\.track)
+        var seeds: [Track] = []
+        var usedArtists = Set<String>()
+        for stat in stats {
+            if seeds.count >= 4 { break }
+            if let t = pool.first(where: { ZSAlgorithm.primaryArtist($0) == stat.key }),
+               !usedArtists.contains(stat.key) {
+                usedArtists.insert(stat.key)
+                seeds.append(t)
+            }
+        }
+        for t in pool {
+            if seeds.count >= 4 { break }
+            let a = ZSAlgorithm.primaryArtist(t)
+            if !a.isEmpty && !usedArtists.contains(a) {
+                usedArtists.insert(a)
+                seeds.append(t)
+            }
+        }
+        return seeds
+    }
+
+    func saveDiscoverWeekly(_ tracks: [Track], week: Int) {
+        discoverWeeklyWeek = week
+        discoverWeeklyTracks = tracks
+        scheduleSave()
+    }
+
+    func isDiscoverWeeklyFresh() -> Bool {
+        discoverWeeklyWeek == ZSAlgorithm.localWeek() && !discoverWeeklyTracks.isEmpty
     }
 
     func rememberCollection(_ col: CollectionItem?) {
@@ -348,25 +448,33 @@ final class LibraryStore: ObservableObject {
 
     func zsMixes() -> [ZSMix] {
         let day = ZSAlgorithm.localDay()
-        let seeds: [Track]
-        if let cached = daySeedCache, cached.day == day, !cached.seeds.isEmpty {
-            seeds = cached.seeds
+        let sig = likes.count * 31 + recents.count * 7 + playLog.count
+        let clusters: [MixCluster]
+        if let cached = dayClusterCache, cached.day == day, cached.sig == sig, !cached.clusters.isEmpty {
+            clusters = cached.clusters
         } else {
-            let computed = ZSAlgorithm.zsMixSeeds(log: playLog, liked: likes, recent: recents, count: 6)
-            daySeedCache = (day, computed)
-            seeds = computed
+            let profile = listenerProfile()
+            let computed = ZSAlgorithm.zsMixClusters(profile: profile, log: playLog, liked: likes, recent: recents, count: 6)
+            dayClusterCache = (day, sig, computed)
+            clusters = computed
         }
         let colors = ["2A5BF0", "1C3FB8", "4A63E0", "2D3F8F", "3B4FC9", "1F5FB0"]
-        return seeds.enumerated().map { idx, seed in
-            let mainArtist = seed.artist.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? seed.artist
+        return clusters.enumerated().map { idx, cluster in
+            let names = cluster.relatedArtistNames.filter { !$0.isEmpty }
+            let subtitleText: String
+            if names.isEmpty {
+                subtitleText = "Sélection ZS personnalisée"
+            } else {
+                subtitleText = "Avec \(names.prefix(3).joined(separator: ", ")) et plus"
+            }
             return ZSMix(
                 id: "zs-mix-\(idx + 1)",
                 index: idx + 1,
                 title: "ZS Mix \(idx + 1)",
-                subtitle: "Avec \(mainArtist) et plus",
-                thumbnail: seed.thumbnail,
-                seed: seed,
-                tracks: [seed],
+                subtitle: subtitleText,
+                thumbnail: cluster.seed.thumbnail,
+                seed: cluster.seed,
+                tracks: [cluster.seed],
                 accentHex: colors[idx % colors.count]
             )
         }

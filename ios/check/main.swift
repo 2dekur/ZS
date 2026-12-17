@@ -137,4 +137,77 @@ let summary = ZSAlgorithm.summarize(log: log, since: now.addingTimeInterval(-60)
 precondition(summary.plays == 3 && summary.minutes == 6, "summarize failed: \(summary)")
 precondition(ZSAlgorithm.zsMixSeeds(log: log, liked: [], recent: [], now: now).map(\.id) == ["s0"], "zsMixSeeds failed")
 
+// 6. ZSAlgorithm v2 (Spotify-grade taste profile, co-listening graph, Discover Weekly, session rerank)
+let featTrack = Track(id: "ft1", title: "Collab (feat. Niska)", artist: "Tiakola, Leto & SDM", seconds: 190)
+let extracted = ZSAlgorithm.allArtists(featTrack)
+precondition(extracted == ["tiakola", "leto", "sdm", "niska"], "allArtists failed: \(extracted)")
+
+let tasteRecentTrack = Track(id: "tr1", title: "Hit Recent", artist: "Artiste Recent", seconds: 200)
+let tasteOldTrack = Track(id: "tr2", title: "Hit Old", artist: "Artiste Old", seconds: 200)
+let tasteSkipTrack = Track(id: "tr3", title: "Skip Track", artist: "Artiste Skip", seconds: 200)
+let tasteCoTrack = Track(id: "tr4", title: "Co Listen", artist: "Artiste Graph", seconds: 200)
+let dislikedTrack = Track(id: "bad1", title: "Disliked", artist: "Artiste Bad", seconds: 180)
+
+let tasteLog = [
+    PlayRecord(track: tasteRecentTrack, at: now.addingTimeInterval(-2 * 86_400), secs: 190),
+    PlayRecord(track: tasteCoTrack, at: now.addingTimeInterval(-2 * 86_400 + 300), secs: 185),
+    PlayRecord(track: tasteOldTrack, at: now.addingTimeInterval(-60 * 86_400), secs: 120),
+    PlayRecord(track: tasteSkipTrack, at: now.addingTimeInterval(-86_400), secs: 6),
+]
+let tasteProfile = ZSAlgorithm.buildTasteProfile(
+    log: tasteLog,
+    likes: [tasteRecentTrack],
+    playlists: [],
+    saved: [],
+    recents: [],
+    skippedTracks: ["tr3": 1],
+    skippedArtists: ["artiste skip": 1],
+    dislikedTrackIds: [dislikedTrack.id],
+    now: now
+)
+let affRecent = tasteProfile.artistAffinity["artiste recent"] ?? 0
+let affOld = tasteProfile.artistAffinity["artiste old"] ?? 0
+let affSkip = tasteProfile.artistAffinity["artiste skip"] ?? 0
+precondition(affRecent > affOld && affOld > affSkip, "taste time-decay/skip failed: \(affRecent) vs \(affOld) vs \(affSkip)")
+precondition((tasteProfile.artistGraph["artiste recent"]?["artiste graph"] ?? 0) > 0, "artistGraph co-listening edge failed")
+precondition(tasteProfile.dislikedTrackIds.contains("bad1"), "dislikedTrackIds missing")
+
+var mixProf = tasteProfile
+mixProf.session = SessionContext(boostedArtists: ["artiste graph"], penalizedArtists: ["artiste penalise"], playedIds: ["played1"], seedArtists: ["artiste recent"])
+let candPlayed = Track(id: "played1", title: "Deja Lu", artist: "Artiste Graph", seconds: 180)
+let candDisliked = Track(id: "bad1", title: "Non Merci", artist: "Artiste Graph", seconds: 180)
+let candPenalized = Track(id: "pen1", title: "Penalized", artist: "Artiste Penalise", seconds: 180)
+let candBoosted = Track(id: "bst1", title: "Boosted", artist: "Artiste Graph", seconds: 180)
+let mixV2 = ZSAlgorithm.buildMix(
+    seed: tasteRecentTrack,
+    radios: [[candPlayed, candDisliked, candPenalized, candBoosted]],
+    profile: mixProf,
+    mode: .balanced,
+    limit: 10
+)
+precondition(!mixV2.contains(where: { $0.id == "played1" || $0.id == "bad1" }), "buildMix v2 hard filter failed")
+precondition(mixV2.first?.id == "bst1", "buildMix v2 session boost/penalty failed: \(mixV2.map(\.id))")
+
+let dw = ZSAlgorithm.buildDiscoverWeekly(
+    radios: [[
+        tasteRecentTrack, // excluded
+        Track(id: "dw1", title: "New A1", artist: "New Artist A", seconds: 180),
+        Track(id: "dw2", title: "New A2", artist: "New Artist A", seconds: 180), // same artist
+        Track(id: "dw3", title: "New B1", artist: "Artiste Graph", seconds: 180),
+    ]],
+    profile: tasteProfile,
+    excludedIds: Set([tasteRecentTrack.id]),
+    limit: 10,
+    weekSeed: 202650
+)
+precondition(!dw.contains(where: { $0.id == tasteRecentTrack.id }), "discoverWeekly excluded track failed")
+let dwArtists = dw.map(ZSAlgorithm.primaryArtist)
+precondition(Set(dwArtists).count == dwArtists.count, "discoverWeekly unique artist rule failed")
+
+let reranked = ZSAlgorithm.rerankRemainingQueue([candPenalized, candDisliked, candBoosted], profile: mixProf)
+precondition(reranked.map(\.id) == ["bst1", "pen1"], "rerankRemainingQueue failed: \(reranked.map(\.id))")
+
+let clusters = ZSAlgorithm.zsMixClusters(profile: tasteProfile, log: tasteLog, liked: [tasteRecentTrack], recent: [tasteCoTrack], now: now, count: 4)
+precondition(clusters.first?.relatedArtistNames.contains("Artiste Graph") == true, "zsMixClusters graph pairing failed")
+
 print("all iOS core checks ok")

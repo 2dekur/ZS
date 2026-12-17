@@ -1,5 +1,6 @@
 // Zsound iOS: LibraryView & Spotify-grade SettingsView (Theme Zsound Bleu / Noir pur OLED, Audio Quality, Sleep Timer, Cache, Version).
 import SwiftUI
+import UIKit
 
 private enum LibraryFilter: String, CaseIterable, Identifiable {
     case all = "Tout"
@@ -161,6 +162,11 @@ struct LibraryView: View {
                     }
 
                     if filter == .all || filter == .playlists {
+                        if !library.likes.isEmpty || !library.recents.isEmpty {
+                            smartRow(title: "Découvertes de la semaine", sub: "Nouveautés choisies pour toi", icon: "sparkles", colors: [Color(hex: "16B8A6"), p.accent]) {
+                                nav.push(.discoverWeekly)
+                            }
+                        }
                         if !repeatTracks.isEmpty {
                             smartRow(title: "En boucle", sub: "Tes titres du moment · \(pluralFR(repeatTracks.count, "titre"))", icon: "repeat", colors: [p.accent, Color(red: 0.09, green: 0.20, blue: 0.56)]) {
                                 nav.push(.onRepeat)
@@ -327,6 +333,14 @@ struct SettingsView: View {
     @State private var cacheBytes: Int = 0
     @State private var confirmClearHistory = false
     @State private var confirmClearSearches = false
+    @State private var updateStatus: String = "Vérification…"
+    @State private var latestRemoteVersion: String? = nil
+    @State private var latestRemoteBuild: String? = nil
+    @State private var latestDownloadURL: String? = nil
+    @State private var isCheckingUpdate = false
+    @State private var updateAvailable = false
+
+    private let sourceURLString = "https://raw.githubusercontent.com/2dekur/ZS/ios-app/source.json"
 
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.2"
@@ -538,6 +552,25 @@ struct SettingsView: View {
                                 .padding(.vertical, 12)
                             }
                         }
+
+                        if !library.dislikedTrackIds.isEmpty {
+                            Divider().background(p.edge)
+                            Button {
+                                library.clearDisliked()
+                                player.showToast("Titres masqués réautorisés")
+                            } label: {
+                                HStack {
+                                    Text("Réautoriser les titres masqués (\(library.dislikedTrackIds.count))")
+                                        .font(.system(size: 14.5, weight: .medium))
+                                        .foregroundColor(p.accentLight)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                            }
+                        }
+
+                        tasteAffinityBlock(p: p)
                     }
 
                     // 4. Lecture & Minuteur
@@ -663,7 +696,10 @@ struct SettingsView: View {
                         }
                     }
 
-                    // 5. À propos & Version
+                    // 5. Mises à jour automatiques (SideStore / AltStore)
+                    updatesGroup(p: p)
+
+                    // 6. À propos & Version
                     settingsGroup(title: "À propos", p: p) {
                         HStack(spacing: 14) {
                             ZsoundLogoMark(size: 46)
@@ -671,7 +707,7 @@ struct SettingsView: View {
                                 Text("Zsound iOS")
                                     .font(.system(size: 17, weight: .bold))
                                     .foregroundColor(p.textPrimary)
-                                Text("Version \(appVersion) (build \(appBuild)) · Sideloadly")
+                                Text("Version \(appVersion) (build \(appBuild)) · SideStore / Sideloadly")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(p.accentLight)
                                 Text("Audio direct YouTube Music · Paroles LRCLIB")
@@ -712,6 +748,7 @@ struct SettingsView: View {
             .toolbar(.hidden, for: .navigationBar)
         .task {
             cacheBytes = await ImageLoader.shared.diskUsageBytes()
+            await checkForUpdates()
         }
         .alert("Effacer l'historique d'écoute ?", isPresented: $confirmClearHistory) {
             Button("Annuler", role: .cancel) {}
@@ -855,5 +892,217 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private func tasteAffinityBlock(p: ZSPalette) -> some View {
+        let top = library.topArtistAffinities(limit: 4)
+        if !top.isEmpty {
+            Divider().background(p.edge)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Ton profil d'affinités")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(p.textSecondary)
+                    Spacer()
+                    Text("\(library.playLog.count) écoutes")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(p.textMuted)
+                }
+                ForEach(top) { stat in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(stat.name)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(p.textPrimary)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(stat.scorePercent)%")
+                                .font(.system(size: 12, weight: .bold).monospacedDigit())
+                                .foregroundColor(p.accentLight)
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.08))
+                                Capsule()
+                                    .fill(LinearGradient(colors: [p.accent, p.accentLight], startPoint: .leading, endPoint: .trailing))
+                                    .frame(width: max(6, geo.size.width * CGFloat(stat.scorePercent) / 100.0))
+                            }
+                        }
+                        .frame(height: 5)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private func updatesGroup(p: ZSPalette) -> some View {
+        settingsGroup(title: "Mises à jour automatiques", p: p) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Image(systemName: updateAvailable ? "arrow.down.circle.fill" : "checkmark.seal.fill")
+                        .font(.system(size: 20))
+                        .foregroundColor(updateAvailable ? p.accentLight : .green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(updateAvailable ? "Mise à jour v\(latestRemoteVersion ?? "") disponible !" : "Statut des mises à jour")
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundColor(p.textPrimary)
+                        Text(updateStatus)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(updateAvailable ? p.accentLight : p.textMuted)
+                    }
+                    Spacer()
+                    Button {
+                        Task { await checkForUpdates() }
+                    } label: {
+                        if isCheckingUpdate {
+                            ProgressView().tint(p.accentLight)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(p.accentLight)
+                                .frame(width: 34, height: 34)
+                                .background(p.accent.opacity(0.16))
+                                .clipShape(Circle())
+                        }
+                    }
+                    .disabled(isCheckingUpdate)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider().background(p.edge)
+
+            Button {
+                openSourceURL(scheme: "sidestore://source?url=")
+            } label: {
+                HStack {
+                    Label("Ajouter la source dans SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(p.accentLight)
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(p.textMuted)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+
+            Divider().background(p.edge)
+
+            Button {
+                openSourceURL(scheme: "altstore://source?url=")
+            } label: {
+                HStack {
+                    Label("Ajouter dans AltStore", systemImage: "square.and.arrow.down")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(p.textPrimary)
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(p.textMuted)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+
+            Divider().background(p.edge)
+
+            Button {
+                UIPasteboard.general.string = sourceURLString
+                Haptics.light()
+                player.showToast("Lien source.json copié")
+            } label: {
+                HStack {
+                    Label("Copier le lien source.json", systemImage: "doc.on.doc")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(p.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+
+            if updateAvailable, let dl = latestDownloadURL, let url = URL(string: dl) {
+                Divider().background(p.edge)
+                Link(destination: url) {
+                    HStack {
+                        Label("Télécharger Zsound.ipa v\(latestRemoteVersion ?? "")", systemImage: "arrow.down.doc.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.green)
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(p.textMuted)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+        }
+    }
+
+    private func openSourceURL(scheme: String) {
+        let encoded = sourceURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? sourceURLString
+        if let url = URL(string: scheme + encoded) {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    private func checkForUpdates() async {
+        guard let url = URL(string: sourceURLString) else { return }
+        isCheckingUpdate = true
+        defer { isCheckingUpdate = false }
+        do {
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+            req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            let (data, _) = try await URLSession.shared.data(for: req)
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let apps = json["apps"] as? [[String: Any]],
+                  let firstApp = apps.first,
+                  let versions = firstApp["versions"] as? [[String: Any]],
+                  let latest = versions.first,
+                  let remoteVer = latest["version"] as? String
+            else {
+                updateStatus = "Format source.json invalide"
+                return
+            }
+            let remoteBuild = latest["buildVersion"] as? String
+            latestRemoteVersion = remoteVer
+            latestRemoteBuild = remoteBuild
+            latestDownloadURL = latest["downloadURL"] as? String
+
+            let newer = isVersion(remoteVer, remoteBuild: remoteBuild, newerThan: appVersion, localBuild: appBuild)
+            updateAvailable = newer
+            if newer {
+                updateStatus = "Ouvre SideStore pour installer la v\(remoteVer) (actuelle : v\(appVersion))"
+            } else {
+                updateStatus = "À jour · v\(appVersion) (build \(appBuild))"
+            }
+        } catch {
+            updateStatus = "Impossible de vérifier (hors ligne ?)"
+        }
+    }
+
+    private func isVersion(_ rVer: String, remoteBuild rBuild: String?, newerThan lVer: String, localBuild lBuild: String) -> Bool {
+        let rParts = rVer.split(separator: ".").compactMap { Int($0) }
+        let lParts = lVer.split(separator: ".").compactMap { Int($0) }
+        let count = max(rParts.count, lParts.count)
+        for i in 0..<count {
+            let rv = i < rParts.count ? rParts[i] : 0
+            let lv = i < lParts.count ? lParts[i] : 0
+            if rv != lv { return rv > lv }
+        }
+        if let rb = Int(rBuild ?? ""), let lb = Int(lBuild) {
+            return rb > lb
+        }
+        return false
     }
 }

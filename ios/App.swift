@@ -106,6 +106,8 @@ struct RootView: View {
             LocalCollectionView(mode: .momentMix)
         case .forgotten:
             LocalCollectionView(mode: .forgotten)
+        case .discoverWeekly:
+            LocalCollectionView(mode: .discoverWeekly)
         case .zsMix(let mix):
             LocalCollectionView(mode: .zsMix(mix))
         }

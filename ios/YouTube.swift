@@ -377,7 +377,7 @@ enum YouTube {
         return out
     }
 
-    /// Zsound PC algorithm: blends the seed's radio with radios from picked user seeds in parallel, then ranks & spaces artists.
+    /// Zsound Spotify-grade algorithm: blends the seed's radio with taste-graph picked seeds in parallel, then ranks & spaces artists.
     static func buildMix(
         seed: Track,
         profile: ListenerProfile,
@@ -386,7 +386,7 @@ enum YouTube {
         mode: AlgoMode,
         limit: Int = 30
     ) async -> [Track] {
-        let extra = ZSAlgorithm.pickSeeds(current: seed, liked: liked, recent: recent, mode: mode)
+        let extra = ZSAlgorithm.pickSeeds(current: seed, liked: liked, recent: recent, profile: profile, mode: mode)
         let allSeeds = [seed] + extra
         let radios: [[Track]] = await withTaskGroup(of: (Int, [Track]).self) { group in
             for (idx, s) in allSeeds.enumerated() {
@@ -401,7 +401,46 @@ enum YouTube {
             }
             return buckets
         }
-        return ZSAlgorithm.buildMix(seed: seed, radios: radios, profile: profile, mode: mode, limit: limit)
+        return ZSAlgorithm.buildMix(
+            seed: seed,
+            radios: radios,
+            profile: profile,
+            mode: mode,
+            limit: limit,
+            diversitySeed: ZSAlgorithm.localDay()
+        )
+    }
+
+    /// Generates Discover Weekly from up to 4 diverse taste-profile seeds in parallel.
+    static func buildDiscoverWeekly(
+        seeds: [Track],
+        profile: ListenerProfile,
+        excludedIds: Set<String>,
+        limit: Int = 25,
+        weekSeed: Int = ZSAlgorithm.localWeek()
+    ) async -> [Track] {
+        let targetSeeds = Array(seeds.prefix(4))
+        guard !targetSeeds.isEmpty else { return [] }
+        let radios: [[Track]] = await withTaskGroup(of: (Int, [Track]).self) { group in
+            for (idx, s) in targetSeeds.enumerated() {
+                group.addTask {
+                    let tracks = (try? await radio(videoId: s.id)) ?? []
+                    return (idx, tracks)
+                }
+            }
+            var buckets = [[Track]](repeating: [], count: targetSeeds.count)
+            for await (idx, tracks) in group {
+                buckets[idx] = tracks
+            }
+            return buckets
+        }
+        return ZSAlgorithm.buildDiscoverWeekly(
+            radios: radios,
+            profile: profile,
+            excludedIds: excludedIds,
+            limit: limit,
+            weekSeed: weekSeed
+        )
     }
 
     // MARK: - Audio Stream Resolution (from the phone itself)

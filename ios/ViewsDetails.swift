@@ -45,6 +45,7 @@ enum NavigationRoute: Hashable {
     case onRepeat
     case momentMix
     case forgotten
+    case discoverWeekly
     case zsMix(ZSMix)
 }
 
@@ -536,6 +537,7 @@ struct LocalCollectionView: View {
         case onRepeat
         case momentMix
         case forgotten
+        case discoverWeekly
         case playlist(id: String)
         case zsMix(ZSMix)
     }
@@ -567,6 +569,7 @@ struct LocalCollectionView: View {
         case .onRepeat: return "En boucle"
         case .momentMix: return DayMoment.current().titleFR
         case .forgotten: return "Favoris oubliés"
+        case .discoverWeekly: return "Découvertes de la semaine"
         case .playlist: return playlist?.title ?? "Playlist"
         case .zsMix(let mix): return mix.title
         }
@@ -579,6 +582,7 @@ struct LocalCollectionView: View {
         case .onRepeat: return library.onRepeatTracks()
         case .momentMix: return library.momentMixTracks()
         case .forgotten: return library.forgottenTracks()
+        case .discoverWeekly: return computedMixTracks ?? library.discoverWeeklyTracks
         case .playlist: return playlist?.tracks ?? []
         case .zsMix(let mix): return computedMixTracks ?? mix.tracks
         }
@@ -591,6 +595,7 @@ struct LocalCollectionView: View {
         case .onRepeat: return PlaySource(title: "En boucle", kind: .mix, id: "on-repeat")
         case .momentMix: return PlaySource(title: DayMoment.current().titleFR, kind: .mix, id: "moment")
         case .forgotten: return PlaySource(title: "Favoris oubliés", kind: .mix, id: "forgotten")
+        case .discoverWeekly: return PlaySource(title: "Découvertes de la semaine", kind: .mix, id: "discover-weekly")
         case .playlist(let id): return PlaySource(title: title, kind: .local, id: id)
         case .zsMix(let mix): return PlaySource(title: mix.title, kind: .mix, id: mix.id)
         }
@@ -614,6 +619,12 @@ struct LocalCollectionView: View {
                         Text(mix.subtitle + " · Algorithme ZS")
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundColor(p.accentLight)
+                            .multilineTextAlignment(.center)
+                    } else if case .discoverWeekly = mode {
+                        Text("Nouveautés choisies selon ton profil d'écoute · Renouvelé chaque lundi")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundColor(p.accentLight)
+                            .multilineTextAlignment(.center)
                     }
 
                     if !tracks.isEmpty {
@@ -706,11 +717,22 @@ struct LocalCollectionView: View {
                 let combined = [mix.seed] + generated.filter { $0.id != mix.seed.id }
                 computedMixTracks = combined
                 mixLoading = false
+            } else if case .discoverWeekly = mode, computedMixTracks == nil {
+                await loadDiscoverWeekly(force: false)
             }
         }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                if case .playlist(let id) = mode, let pl = playlist {
+                if case .discoverWeekly = mode {
+                    Button {
+                        Task { await loadDiscoverWeekly(force: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundColor(p.accentLight)
+                    }
+                    .disabled(mixLoading)
+                    .accessibilityLabel("Actualiser les découvertes")
+                } else if case .playlist(let id) = mode, let pl = playlist {
                     Menu {
                         Button {
                             renameText = pl.title
@@ -749,6 +771,31 @@ struct LocalCollectionView: View {
         }
     }
 
+    private func loadDiscoverWeekly(force: Bool) async {
+        let week = ZSAlgorithm.localWeek()
+        if !force && library.isDiscoverWeeklyFresh() {
+            computedMixTracks = library.discoverWeeklyTracks
+            return
+        }
+        let seeds = library.discoverWeeklySeeds()
+        guard !seeds.isEmpty else { return }
+        mixLoading = true
+        let excluded = Set((library.likes + library.recents).map(\.id))
+        let salt = force ? Int(Date().timeIntervalSince1970) : week
+        let generated = await YouTube.buildDiscoverWeekly(
+            seeds: seeds,
+            profile: library.listenerProfile(),
+            excludedIds: excluded,
+            limit: 25,
+            weekSeed: salt
+        )
+        if !generated.isEmpty {
+            computedMixTracks = generated
+            library.saveDiscoverWeekly(generated, week: week)
+        }
+        mixLoading = false
+    }
+
     private var emptyText: String {
         switch mode {
         case .liked: return "Appuie sur le cœur dans le lecteur pour garder tes titres favoris ici."
@@ -756,6 +803,7 @@ struct LocalCollectionView: View {
         case .onRepeat: return "Écoute un titre au moins 3 fois pour le voir apparaître ici."
         case .momentMix: return "Ton historique à cette heure de la journée apparaîtra ici."
         case .forgotten: return "Tes anciens coups de cœur mis de côté reviendront ici."
+        case .discoverWeekly: return "Écoute ou like quelques titres pour débloquer tes Découvertes de la semaine."
         case .playlist: return "Ajoute des titres avec ⋯ puis « Ajouter à une playlist »."
         case .zsMix: return "Écoute quelques titres pour générer ton mix personnalisé."
         }
@@ -784,6 +832,25 @@ struct LocalCollectionView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(LinearGradient(colors: [p.violet.opacity(0.85), Color(red: 0.08, green: 0.12, blue: 0.25)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(Image(systemName: "clock.arrow.circlepath").font(.system(size: 60)).foregroundColor(.white))
+        case .discoverWeekly:
+            ZStack(alignment: .bottomLeading) {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: "16B8A6"), Color(hex: "2A5BF0")], startPoint: .topLeading, endPoint: .bottomTrailing))
+                VStack(alignment: .leading) {
+                    ZLogoGlyph()
+                        .stroke(.white, style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 22, height: 22)
+                    Spacer()
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 46, weight: .bold))
+                        .foregroundColor(.white.opacity(0.95))
+                    Text("Découvertes\nde la semaine")
+                        .font(.system(size: 20, weight: .heavy))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                }
+                .padding(16)
+            }
         case .zsMix(let mix):
             ZStack(alignment: .bottomLeading) {
                 CachedAsyncImage(urlString: sizedThumb(mix.thumbnail, px: 544), cornerRadius: 14)
@@ -1110,7 +1177,17 @@ struct TrackActionSheet: View {
                             label: library.isLiked(track.id) ? "Retirer des titres likés" : "Ajouter aux titres likés"
                         ) {
                             let liked = library.toggleLike(track)
+                            if liked { player.notifyLiked(track) }
                             player.showToast(liked ? "Ajouté aux titres likés" : "Retiré des titres likés")
+                            dismiss()
+                        }
+
+                        sheetAction(
+                            icon: library.isDisliked(track.id) ? "hand.thumbsup" : "hand.thumbsdown",
+                            tint: library.isDisliked(track.id) ? p.accentLight : .red.opacity(0.85),
+                            label: library.isDisliked(track.id) ? "Autoriser à nouveau" : "Ne plus recommander"
+                        ) {
+                            player.dislikeAndSkip(track)
                             dismiss()
                         }
 

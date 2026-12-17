@@ -56,6 +56,7 @@ final class PlayerEngine: ObservableObject {
     private var listenedSeconds: Int = 0
     private var resumeAtOnFirstPlay: Double = 0
     private var currentArtworkImage: UIImage?
+    private var session = SessionContext()
 
     init(library: LibraryStore) {
         self.library = library
@@ -218,7 +219,7 @@ final class PlayerEngine: ObservableObject {
         self.queue = [seed]
         playAt(0)
         Task {
-            let profile = library.listenerProfile()
+            let profile = library.listenerProfile(session: session)
             let mix = await YouTube.buildMix(
                 seed: seed,
                 profile: profile,
@@ -250,6 +251,11 @@ final class PlayerEngine: ObservableObject {
         lastSecondCounted = -1
         resumeAtOnFirstPlay = 0
         currentArtworkImage = nil
+        session.playedIds.insert(track.id)
+        let pa = ZSAlgorithm.primaryArtist(track)
+        if !pa.isEmpty {
+            session.seedArtists = ([pa] + session.seedArtists.filter { $0 != pa }).prefix(4).map { $0 }
+        }
 
         audio.pause()
         isLoading = autoplay
@@ -387,6 +393,14 @@ final class PlayerEngine: ObservableObject {
         if manual { Haptics.light() }
         if manual, let cur = current, (isPlaying || listenedSeconds > 0), currentTime < max(20.0, duration * 0.25) {
             library.recordSkip(track: cur)
+            let artist = ZSAlgorithm.primaryArtist(cur)
+            if !artist.isEmpty {
+                session.penalizedArtists.insert(artist)
+                session.boostedArtists.remove(artist)
+            }
+            if source?.kind == .radio || source?.kind == .mix {
+                rerankUpcomingQueue()
+            }
         }
         if queue.indices.contains(index + 1) {
             playAt(index + 1)
@@ -587,9 +601,55 @@ final class PlayerEngine: ObservableObject {
     private func commitListen() {
         if let t = listenedTrack, listenedSeconds >= 1 {
             library.recordListen(track: t, seconds: listenedSeconds)
+            if listenedSeconds >= 45 || (t.seconds > 0 && Double(listenedSeconds) >= Double(t.seconds) * 0.60) {
+                let artist = ZSAlgorithm.primaryArtist(t)
+                if !artist.isEmpty {
+                    session.boostedArtists.insert(artist)
+                    session.penalizedArtists.remove(artist)
+                }
+            }
         }
         listenedTrack = current
         listenedSeconds = 0
+    }
+
+    func notifyLiked(_ track: Track) {
+        let artist = ZSAlgorithm.primaryArtist(track)
+        if !artist.isEmpty {
+            session.boostedArtists.insert(artist)
+            session.penalizedArtists.remove(artist)
+        }
+    }
+
+    func dislikeAndSkip(_ track: Track) {
+        let hidden = library.toggleDislike(track)
+        if hidden {
+            let artist = ZSAlgorithm.primaryArtist(track)
+            if !artist.isEmpty {
+                session.penalizedArtists.insert(artist)
+                session.boostedArtists.remove(artist)
+            }
+            if index + 1 < queue.count {
+                let tail = queue.dropFirst(index + 1).filter { $0.id != track.id }
+                queue = Array(queue.prefix(index + 1)) + tail
+                rerankUpcomingQueue()
+            }
+            showToast("Ne sera plus recommandé")
+            if current?.id == track.id {
+                next(manual: false)
+            }
+        } else {
+            let artist = ZSAlgorithm.primaryArtist(track)
+            session.penalizedArtists.remove(artist)
+            showToast("Titre réautorisé")
+        }
+    }
+
+    private func rerankUpcomingQueue() {
+        guard index + 1 < queue.count else { return }
+        let upcoming = Array(queue.dropFirst(index + 1))
+        let reranked = ZSAlgorithm.rerankRemainingQueue(upcoming, profile: library.listenerProfile(session: session))
+        queue = Array(queue.prefix(index + 1)) + reranked
     }
 
     private func tickTime(_ seconds: Double) {
@@ -660,7 +720,7 @@ final class PlayerEngine: ObservableObject {
         Task {
             let recs = await YouTube.buildMix(
                 seed: seed,
-                profile: library.listenerProfile(),
+                profile: library.listenerProfile(session: session),
                 liked: library.likes,
                 recent: library.recents,
                 mode: library.algoMode,
@@ -680,7 +740,7 @@ final class PlayerEngine: ObservableObject {
         guard !radioLoading, radioSeededId != cur.id else { return }
         radioLoading = true
         radioSeededId = cur.id
-        let profile = library.listenerProfile()
+        let profile = library.listenerProfile(session: session)
         let liked = library.likes
         let recent = library.recents
         let mode = library.algoMode
@@ -699,7 +759,7 @@ final class PlayerEngine: ObservableObject {
     private func loadRadioAndContinue(from track: Track) async {
         let list = await YouTube.buildMix(
             seed: track,
-            profile: library.listenerProfile(),
+            profile: library.listenerProfile(session: session),
             liked: library.likes,
             recent: library.recents,
             mode: library.algoMode,
