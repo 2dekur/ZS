@@ -386,7 +386,7 @@ final class PlayerEngine: ObservableObject {
     func next(manual: Bool = true) {
         if manual { Haptics.light() }
         if manual, let cur = current, (isPlaying || listenedSeconds > 0), currentTime < max(20.0, duration * 0.25) {
-            library.recordSkip(cur)
+            library.recordSkip(track: cur)
         }
         if queue.indices.contains(index + 1) {
             playAt(index + 1)
