@@ -21,6 +21,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.0.4",
+          "buildVersion": "4",
+          "date": "2026-12-17",
+          "localizedDescription": "iOS: fix brace mismatch in TrackRowView",
+          "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.0.4/Zsound.ipa",
+          "size": 1177409,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.0.3",
           "buildVersion": "3",
           "date": "2026-12-17",
