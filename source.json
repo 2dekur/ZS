@@ -21,6 +21,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.0.6",
+          "buildVersion": "6",
+          "date": "2026-12-17",
+          "localizedDescription": "Zsound iOS 0.0.6: Spotify radio on search, 2-hop algo & 120Hz smooth navigation",
+          "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.0.6/Zsound.ipa",
+          "size": 1333017,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.0.5",
           "buildVersion": "5",
           "date": "2026-12-17",
