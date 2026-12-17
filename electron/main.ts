@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, shell, nativeTheme, protocol, net, Tray, M
 import path from 'path'
 import fs from 'fs'
 import * as ytm from './ytmusic'
-import { resolve, resolveVideo, initEngine } from './zsengine'
+import { resolve, resolveVideo, initEngine, whyNot, type AudioFormat, type Resolved } from './zsengine'
 import { pick, describe, autoTier, type Quality } from './zsquality'
 import * as zsbuf from './zsbuffer'
 import { initState, getItem, setItem, flushState, savedSettings } from './state'
@@ -201,9 +201,27 @@ const str = (v: unknown, max = 300) => (typeof v === 'string' ? v.slice(0, max) 
 
 let lastQuality: Quality = 'zs'
 
+// Sources YouTube refused for a song ("<id> <client>") and until when: its other source plays meanwhile.
+const refused = new Map<string, number>()
+const sourceOf = (id: string, f: AudioFormat) => `${id} ${f.headers['User-Agent'] ?? ''}`
+function refuse(id: string, f: AudioFormat) {
+  refused.set(sourceOf(id, f), Date.now() + 600_000)
+  if (refused.size > 200) refused.delete(refused.keys().next().value!)
+  logError('stream', `${id}:${f.itag} refused by YouTube: trying its other source`)
+  mainWindow?.webContents.send('stream:refused', id)
+}
+async function resolveUsable(id: string, force = false): Promise<Resolved | null> {
+  const r = await resolve(id, { force })
+  const formats = r?.formats.filter((f) => (refused.get(sourceOf(id, f)) ?? 0) < Date.now()) ?? []
+  // Every source refused: YouTube was refusing everything for a while. Ask again rather than wait 10 minutes.
+  return r && (formats.length ? { ...r, formats } : r)
+}
+// The file each player element is reading, by its address: the rest of it can never come from another file.
+const reading = new Map<string, number>()
+
 async function bufferStream(id: string, whole: boolean) {
   if (offline.has(id)) return
-  const r = await resolve(id)
+  const r = await resolveUsable(id)
   const f = r && pick(r, lastQuality)
   if (f) (whole ? zsbuf.fill : zsbuf.warm)(`${id}:${f.itag}`, f)
 }
@@ -221,11 +239,16 @@ async function handleAudio(req: Request): Promise<Response> {
   lastQuality = q
   if (offline.has(id)) return offline.serve(id, req.headers.get('range'))
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await resolve(id, { force: attempt > 0 })
+    const r = await resolveUsable(id, attempt > 0)
     const f = r && pick(r, q)
     if (!f) {
-      logError('stream', `${id} no stream found (${q}), try ${attempt + 1}`)
+      logError('stream', `${id} no stream found (${q}), try ${attempt + 1}: ${whyNot(id)}`)
       return new Response('stream unavailable', { status: 502 })
+    }
+    if (u.searchParams.has('n')) {
+      if ((reading.get(req.url) ?? f.itag) !== f.itag) return new Response('another file now: load it again', { status: 502 })
+      reading.set(req.url, f.itag)
+      if (reading.size > 50) reading.delete(reading.keys().next().value!)
     }
     if (attempt === 0) {
       const key = `${id}:${f.itag}`
@@ -237,7 +260,11 @@ async function handleAudio(req: Request): Promise<Response> {
     const range = req.headers.get('range')
     if (range) headers.set('Range', range)
     const res = await net.fetch(f.url, { headers })
-    if ((res.status === 403 || res.status === 410) && attempt === 0) continue
+    if (res.status === 403 || res.status === 410) {
+      if (attempt === 0) await ytm.refreshVisitor().catch(() => null)
+      else refuse(id, f)
+      continue
+    }
     const out = new Headers({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' })
     for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
       const v = res.headers.get(k)
@@ -340,13 +367,29 @@ if (process.env.ZSOUND_SMOKE === '1') {
   const nodeFetch = globalThis.fetch
   globalThis.fetch = ((...a: Parameters<typeof fetch>) => (offline ? cut() : nodeFetch(...a))) as typeof fetch
   ipcMain.handle('test:offline', (_e, on) => { offline = on === true })
+  // YouTube refusing (HTTP 403): true, every Opus file, as for a song it blocks for one session; 'all', every file.
+  let refusing: RegExp | null = null
+  const open = net.fetch
+  net.fetch = ((...a: Parameters<typeof net.fetch>) =>
+    refusing?.test(String(a[0])) ? Promise.resolve(new Response(null, { status: 403 })) : open(...a)) as typeof net.fetch
+  ipcMain.handle('test:refuse', (_e, what) => {
+    refusing = what === 'all' ? /googlevideo\.com/ : what === true ? /[?&]itag=(249|250|251)(&|$)/ : null
+  })
 }
 
 initState(app.getPath('userData'))
 zsbuf.setTroubleLog((what) => logError('stream', what))
-zsbuf.setFreshAddress(async (key) => {
+zsbuf.setFreshAddress(async (key, attempt) => {
   const [id, itag] = key.split(':')
-  return (await resolve(id, { force: true }))?.formats.find((f) => f.itag === Number(itag)) ?? null
+  const find = (r: Resolved | null) => r?.formats.find((f) => f.itag === Number(itag)) ?? null
+  if (attempt > 2) {
+    const f = find(await resolve(id))
+    if (f) refuse(id, f)
+    return null
+  }
+  // YouTube refuses some songs to one anonymous session only: asking again from the same one changes nothing.
+  if (attempt === 2) await ytm.refreshVisitor().catch(() => null)
+  return find(await resolve(id, { force: true }))
 })
 
 app.whenReady().then(() => {
@@ -365,6 +408,8 @@ app.whenReady().then(() => {
   createTray()
   setGlobalKeys(savedSettings().globalKeys !== false)
   if (savedSettings().remote) void startRemote()
+  void ytm.home().catch(() => {})
+  void ytm.moods().catch(() => {})
   if (app.isPackaged) setTimeout(() => loadUpdater().then((u) => u.checkForUpdates()).catch(() => {}), 4000)
 })
 
@@ -675,7 +720,7 @@ ipcMain.handle('stream:info', async (_e, id, q) => {
   if (local.has(asId(id))) return local.meta(id)
   if (offline.has(asId(id))) return offline.meta(id)
   const quality = asQuality(q, asId(id))
-  const r = await resolve(asId(id))
+  const r = await resolveUsable(asId(id))
   const f = r && pick(r, quality)
   return r && f ? describe(r, f, quality) : null
 })

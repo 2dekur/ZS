@@ -92,13 +92,23 @@ async function call(endpoint: string, body: object, query = ''): Promise<any> {
 
 function cached<T>(ttlMs: number, max = 300) {
   const map = new Map<string, { v: T; at: number }>()
+  const inflight = new Map<string, Promise<T>>()
   return async (key: string, load: () => Promise<T>): Promise<T> => {
     const hit = map.get(key)
     if (hit && Date.now() - hit.at < ttlMs) return hit.v
-    const v = await load()
-    if (map.size >= max) map.delete(map.keys().next().value as string)
-    map.set(key, { v, at: Date.now() })
-    return v
+    const running = inflight.get(key)
+    if (running) return running
+    const p = load()
+      .then((v) => {
+        if (map.size >= max) map.delete(map.keys().next().value as string)
+        map.set(key, { v, at: Date.now() })
+        return v
+      })
+      .finally(() => {
+        if (inflight.get(key) === p) inflight.delete(key)
+      })
+    inflight.set(key, p)
+    return p
   }
 }
 

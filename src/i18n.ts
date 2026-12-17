@@ -90,6 +90,7 @@ const en = {
   'toast.radio': 'Starting {t} radio',
   'toast.radioFail': "Couldn't load radio",
   'toast.cantPlay': 'Can\'t play "{t}", skipping',
+  'toast.waitYouTube': 'YouTube isn\'t answering right now: trying again every 15 s',
   'toast.waitNet': 'No connection: playback picks up on its own when the network is back',
   'toast.offlineJump': 'No connection: carrying on with your downloaded songs and files on this PC',
 
@@ -502,6 +503,7 @@ const fr: Record<Key, string> = {
   'toast.radio': 'Radio {t} en préparation',
   'toast.radioFail': 'Impossible de charger la radio',
   'toast.cantPlay': 'Impossible de lire « {t} », titre suivant',
+  'toast.waitYouTube': 'YouTube ne répond pas pour le moment : nouvel essai toutes les 15 s',
   'toast.waitNet': 'Pas de connexion : la lecture reprend toute seule dès que le réseau revient',
   'toast.offlineJump': 'Pas de connexion : on continue avec tes sons téléchargés et ceux du PC',
 

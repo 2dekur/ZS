@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import { seal, open } from './vault'
+import { refreshVisitor } from './ytmusic'
 import { resolve } from './zsengine'
 import { pick, describe, type Quality, type StreamMeta } from './zsquality'
 import { parseRange } from './zsbuffer'
@@ -78,10 +79,17 @@ async function download({ track, quality }: { track: Track; quality: Quality }) 
   const id = track.id
   try {
     notify({ id, status: 'downloading', progress: 0 })
-    const r = await resolve(id)
-    const f = r && pick(r, quality)
-    if (!r || !f?.size) throw new Error('no stream')
-    const res = await net.fetch(f.url, { headers: { ...f.headers, Range: `bytes=0-${f.size - 1}` } })
+    const ask = async (force: boolean) => {
+      const r = await resolve(id, { force })
+      const f = r && pick(r, quality)
+      if (!r || !f?.size) throw new Error('no stream')
+      return { r, f, res: await net.fetch(f.url, { headers: { ...f.headers, Range: `bytes=0-${f.size - 1}` } }) }
+    }
+    let { r, f, res } = await ask(false)
+    if (res.status === 403) { // refused to this YouTube session: once more from a new one
+      await refreshVisitor().catch(() => null)
+      ;({ r, f, res } = await ask(true))
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const chunks: Buffer[] = []
     let got = 0

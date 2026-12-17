@@ -29,6 +29,7 @@ export function TrackCard({ track, onPlay }: { track: Track; onPlay: () => void 
       className="card lift group w-44 flex-shrink-0 p-3 cursor-pointer"
       onClick={onPlay}
       onMouseEnter={() => window.zsound.prefetch(track.id)}
+      onPointerDown={() => window.zsound.prefetch(track.id)}
       onContextMenu={(e) => openMenu(e, track)}
     >
       <div className="relative mb-2 overflow-hidden rounded-xl">
@@ -45,9 +46,16 @@ export function TrackCard({ track, onPlay }: { track: Track; onPlay: () => void 
 export function CollectionCard({ item }: { item: Collection }) {
   const navigate = useSetAtom(navigateAtom)
   const artist = item.id.startsWith('UC')
+  const warmPage = () => {
+    if (artist) void window.zsound.artist(item.id).catch(() => {})
+    else if (item.id.startsWith('MPRE') || item.id.startsWith('VL') || item.id.startsWith('PL') || item.id.startsWith('OLAK')) {
+      void window.zsound.collection(item.id).catch(() => {})
+    }
+  }
   return (
     <div
       className={`card lift group w-44 flex-shrink-0 p-3 cursor-pointer ${artist ? 'text-center' : ''}`}
+      onMouseEnter={warmPage}
       onClick={() => navigate(artist ? { kind: 'artist', id: item.id } : { kind: 'collection', id: item.id })}
     >
       <div className={`relative mb-2 overflow-hidden ${artist ? 'rounded-full' : 'rounded-xl'}`}>

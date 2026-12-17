@@ -61,6 +61,7 @@ const Row = memo(function Row({ tr, i, group, showAlbum, active, playing, liked,
       className={`track-row group grid ${cols} items-center gap-4 px-3.5 py-2 cursor-pointer ${active ? 'active' : ''} ${selected ? 'selected' : ''} ${over ? 'drop-line' : ''}`}
       onClick={(e) => act.current.click(e, i)}
       onMouseEnter={() => window.zsound.prefetch(tr.id)}
+      onPointerDown={() => window.zsound.prefetch(tr.id)}
       onContextMenu={(e) => act.current.menu(e, i)}
     >
       <div className="text-xs text-zs-muted text-center tabular-nums">

@@ -177,7 +177,7 @@ const screenWatch = new IntersectionObserver((entries) => {
   restTimer = setTimeout(() => {
     const top = [...onScreen].map(([el, id]) => ({ id, y: el.getBoundingClientRect().top })).sort((a, b) => a.y - b.y)
     if (top.length) window.zsound.warmVisible(top.slice(0, 10).map((x) => x.id))
-  }, 400)
+  }, 120)
 })
 /** Put on a song's element, with data-track={id}. */
 export function useOnScreen(id: string) {

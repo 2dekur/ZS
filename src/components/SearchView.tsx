@@ -45,7 +45,12 @@ export default function SearchView() {
     const id = ++req.current
     if (!q.trim()) { setResults([]); setAll(null); setBusy(false); return }
     setBusy(true)
-    window.zsound.searchAll(q).then((a) => { if (id === req.current) setAll(a) }).catch(() => {})
+    window.zsound.searchAll(q).then((a) => {
+      if (id !== req.current) return
+      setAll(a)
+      if (a.top?.id?.startsWith('UC')) void window.zsound.artist(a.top.id).catch(() => {})
+      else if (a.top?.id?.startsWith('MPRE') || a.top?.id?.startsWith('VL')) void window.zsound.collection(a.top.id).catch(() => {})
+    }).catch(() => {})
     if (tab !== 'all' && tab !== 'songs') loadKind(q, tab)
     window.zsound.search(q)
       .then((r) => {

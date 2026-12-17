@@ -21,6 +21,7 @@ const settings = () => store.get(settingsAtom)
 let loadedId: string | null = null
 let loadedQuality: string | null = null
 let recovered: string | null = null
+let rerouted: string | null = null // the song already loaded again from its other source
 let mixing: string | null = null
 let handoffSeconds: number | null = null
 let goingBack = false
@@ -135,7 +136,7 @@ function prefetchAhead() {
   // Load the whole next track once the current one has a head start, so skipping is instant.
   const nxt = nextTrack()
   clearTimeout(preloadTimer)
-  if (nxt) preloadTimer = setTimeout(() => window.zsound.preload(nxt.id), 2500)
+  if (nxt) preloadTimer = setTimeout(() => window.zsound.preload(nxt.id), 600)
 }
 
 function updateMediaSession(t: Track) {
@@ -184,15 +185,17 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
   handoffSeconds = null
   if (!t) {
     loadedId = null
+    store.set(streamMetaAtom, null)
     engine.unload()
     broadcast()
     return
   }
+  store.set(streamMetaAtom, null)
   if (t.video && fresh && !noSong.has(t.id)) {
     loadedId = null
     engine.pause()
     store.set(isBufferingAtom, true)
-    const late = new Promise<null>((r) => setTimeout(() => r(null), 3000))
+    const late = new Promise<null>((r) => setTimeout(() => r(null), 1500))
     void Promise.race([songFor(t), late]).then((song) => {
       if (store.get(currentTrackAtom)?.id !== t.id || loadedId) return
       if (song) store.set(songForClipAtom, { id: t.id, song })
@@ -228,6 +231,7 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
   prefetchAhead()
   if (fresh) {
     recovered = null
+    rerouted = null
     store.set(pushRecentAtom, t)
     // Songs saved by older versions can miss featured artists: take YouTube Music's current list, fix every copy.
     if (!t.thumbnail.startsWith('zsa://')) {
@@ -319,7 +323,7 @@ function onTime() {
   const fade = Math.min(12, Math.max(0, settings().crossfade ?? 0))
   const cur = store.get(currentTrackAtom)
   const nxt = nextTrack()
-  if (!nxt || (e.currentTime < 2 && left > fade + 12)) return
+  if (!nxt || (e.currentTime < 0.5 && left > fade + 12)) return
   const quality = settings().quality
   const heard = store.get(clipAtom) ?? cur?.id
   if (heard) void analyze(heard, quality).then(() => engine.refreshLevel(heard))
@@ -384,23 +388,28 @@ function jumpToOffline(): boolean {
 // soon as Windows reports the network back. Skipping instead would run through the whole queue in a second and stop.
 let netRetry: ReturnType<typeof setTimeout> | undefined
 let netSaid = false
-function waitForNetwork(failed: string) {
-  if (!netSaid) store.set(showToastAtom, tr('toast.waitNet'))
+function waitForNetwork(failed: string, say: 'toast.waitNet' | 'toast.waitYouTube' = 'toast.waitNet', ms = 5000) {
+  if (!netSaid) store.set(showToastAtom, tr(say))
   netSaid = true
   store.set(isBufferingAtom, true)
   clearTimeout(netRetry)
-  netRetry = setTimeout(() => retryAfterNetwork(failed), 5000)
+  netRetry = setTimeout(() => retryAfterNetwork(failed), ms)
 }
 function retryAfterNetwork(failed: string) {
   clearTimeout(netRetry)
   if (!store.get(isPlayingAtom) || loadedId !== failed) return
   recovered = null
+  rerouted = null
   loadCurrent({ startAt: el().currentTime, fresh: false })
 }
 window.addEventListener('online', () => { if (netSaid && loadedId) retryAfterNetwork(loadedId) })
 
 // Online but this song will not play (removed, region-locked): say so and go on to the next one.
+let skippedInARow = 0 // songs that would not play since one last did
 function skipUnplayable(failed: string) {
+  // Every third one in a row: YouTube itself refuses for a while (it does after many requests). Skipping on would run
+  // through the whole queue in seconds: wait 15 s and try this song again.
+  if (++skippedInARow % 3 === 0) return waitForNetwork(failed, 'toast.waitYouTube', 15_000)
   const t = store.get(currentTrackAtom)
   store.set(showToastAtom, tr('toast.cantPlay', { t: t?.title ?? '' }))
   store.set(isBufferingAtom, false)
@@ -538,7 +547,7 @@ export function startController() {
   engine.events.addEventListener('timeupdate', onTime)
   engine.events.addEventListener('ended', () => void onEnded())
   engine.events.addEventListener('error', onError)
-  engine.events.addEventListener('playing', () => { netSaid = false; clearTimeout(netRetry) })
+  engine.events.addEventListener('playing', () => { netSaid = false; skippedInARow = 0; clearTimeout(netRetry) })
 
   if ('mediaSession' in navigator) {
     const ms = navigator.mediaSession
@@ -548,6 +557,14 @@ export function startController() {
     ms.setActionHandler('previoustrack', previous)
     ms.setActionHandler('seekto', (d) => { if (d.seekTime != null) seek(d.seekTime) })
   }
+  // YouTube refused this song's file: load it again from its other source, where it was. The player itself would
+  // retry the refused one in silence for minutes.
+  window.zsound.onRefused((id) => {
+    engine.drop(id)
+    if (loadedId !== id || rerouted === id) return // once: when every source is refused, onError takes over
+    rerouted = id
+    loadCurrent({ startAt: el().currentTime, fresh: false })
+  })
   window.zsound.onCommand((cmd) => {
     if (cmd === 'toggle') store.set(isPlayingAtom, (p) => !p)
     else if (cmd === 'next') next()
@@ -581,5 +598,5 @@ export function startController() {
   requestIdleCallback(() => {
     warmEngine()
     if (store.get(currentTrackAtom) && !loadedId) loadCurrent({ fresh: false })
-  }, { timeout: 400 })
+  }, { timeout: 100 })
 }

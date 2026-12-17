@@ -186,6 +186,53 @@ try {
     return false`)
   check('network back: plays again by itself', resumed)
 
+  // YouTube refuses a song past its first seconds: it goes on from its other source, where it was.
+  const refused = await ev(`
+    document.querySelectorAll('aside .nav-item')[1].click(); await __s.sleep(300)
+    const input = document.querySelector('main input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Stromae')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    for (let i = 0; i < 80 && !/Stromae/i.test(document.querySelector('main .track-row')?.innerText ?? ''); i++) await __s.sleep(100)
+    await __s.sleep(4000) // the first seconds of the songs on screen get fetched
+    await window.zsound.testRefuse(true)
+    const row = [...document.querySelectorAll('main .track-row')][3], name = () => document.querySelector('.player-bar')?.innerText.split(String.fromCharCode(10))[0]
+    row.click()
+    const deck = () => [...window.__decks].find((d) => !d.paused && d.currentTime > 0.5)
+    for (let i = 0; i < 80 && !deck(); i++) await __s.sleep(100)
+    const title = name(), first = __s.label(), t0 = performance.now()
+    let max = 0
+    for (let i = 0; i < 350 && max < 25; i++) { max = Math.max(max, deck()?.currentTime ?? 0); await __s.sleep(100) }
+    await window.zsound.testRefuse(false)
+    return { ok: max >= 25 && name() === title, text: title + ': ' + first + ' > ' + __s.label() + ', 0:25 reached after ' + Math.round((performance.now() - t0) / 1000) + ' s' }`)
+  check('a song YouTube refuses goes on from its other source', refused?.ok, refused?.text)
+
+  // YouTube refusing every song for a while: after three it waits instead of running through the queue, then plays.
+  const blocked = await ev(`
+    await window.zsound.testRefuse('all')
+    const input = document.querySelector('main input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Daft Punk')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    for (let i = 0; i < 80 && !/Daft Punk/i.test(document.querySelector('main .track-row')?.innerText ?? ''); i++) await __s.sleep(100)
+    await __s.sleep(1500)
+    const name = () => document.querySelector('.player-bar')?.innerText.split(String.fromCharCode(10))[0]
+    const seen = [name()]
+    let toast = ''
+    ;[...document.querySelectorAll('main .track-row')][2].click()
+    for (let i = 0; i < 200 && !toast; i++) {
+      const t = document.querySelector('[role=status]')?.textContent ?? ''
+      if (/YouTube/.test(t)) toast = t
+      if (seen.at(-1) !== name()) seen.push(name())
+      await __s.sleep(100)
+    }
+    const waitingOn = name()
+    await __s.sleep(3000)
+    const stayed = name() === waitingOn
+    await window.zsound.testRefuse(false)
+    const deck = () => [...window.__decks].find((d) => !d.paused && d.currentTime > 0.5)
+    for (let i = 0; i < 250 && !deck(); i++) await __s.sleep(100)
+    return { ok: !!toast && stayed && seen.length <= 4 && !!deck() && name() === waitingOn, text: seen.join(' > ') + ' / ' + (toast || 'no message') + ' / plays again: ' + !!deck() }`)
+  check('YouTube refusing everything: waits, then plays again', blocked?.ok, blocked?.text)
+
   // 6. Every page opens without the "this page ran into a problem" screen.
   const pages = await ev(`
     const bad = []

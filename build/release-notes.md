@@ -1,8 +1,13 @@
-Stabilité complète restaurée — retour au socle 0.1.71 + moteur yt-dlp à jour + ZS Quality universelle
+Le lecteur ne plante plus, et l'app va plus vite
 
 Correctifs
-- Retour exact au socle audio, lecteur et Electron éprouvé de la version 0.1.71
-- Mise à jour du moteur de secours `yt-dlp.exe` embarqué dans l'installeur Windows
+- Un titre que YouTube refuse en cours de lecture continue depuis son autre source, au même endroit. Avant, il restait muet plusieurs minutes
+- Quand YouTube refuse tout pendant un moment, Zsound attend et réessaie toutes les 15 s, au lieu de sauter toute ta file
+- Zsound fait moins de requêtes en arrière-plan, pour que YouTube ne le prenne plus pour un robot
+- Les titres réservés aux comptes YouTube connectés sont passés tout de suite, sans attente
+- Les téléchargements refusés par YouTube réessaient une fois avec une nouvelle session
 
-ZS Quality
-- `ZS Quality` reste actif sur 100 % des titres (plus de rétrogradation en « Haute »), en sélectionnant toujours le meilleur flux disponible (`774` Opus 256 kbps › `141` AAC 256 kbps › meilleur Opus › meilleur débit disponible) avec `ZS Loudness`, `R128` et `ZS Guard`
+Plus rapide
+- Les pages artiste, album et playlist sont préparées dès que tu survoles leur carte
+- Le titre suivant est prêt plus tôt : l'enchaînement est immédiat
+- Moteur yt-dlp mis à jour

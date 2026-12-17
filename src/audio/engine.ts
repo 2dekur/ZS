@@ -292,12 +292,13 @@ export function refreshLevel(id: string) {
   if (changed) apply()
 }
 
+let loads = 0 // makes each load's address its own: a song loaded again may come from another source
 function prepareDeck(d: Deck, videoId: string, quality: string, startAt: number) {
   d.id = videoId
   d.quality = quality
   d.gain = levelFor(videoId)
   if (ctx) d.level.gain.value = levelOf(d)
-  d.el.src = `zsa://stream/${videoId}?q=${quality}`
+  d.el.src = `zsa://stream/${videoId}?q=${quality}&n=${++loads}`
   d.el.playbackRate = d.el.defaultPlaybackRate
   if (startAt > 0) d.el.addEventListener('loadedmetadata', () => { d.el.currentTime = startAt }, { once: true })
 }
@@ -338,6 +339,15 @@ export function arm(videoId: string, quality: string) {
 function deckOf(videoId: string, quality?: string): number | null {
   const i = decks.findIndex((d, k) => k !== active && d.id === videoId && (!quality || d.quality === quality) && d.el.src)
   return i < 0 ? null : i
+}
+/** Empties the waiting decks that hold this song: what they were reading stopped. */
+export function drop(videoId: string) {
+  for (const [i, d] of decks.entries()) {
+    if (i === active || d.id !== videoId) continue
+    d.id = null
+    d.el.removeAttribute('src')
+    d.el.load()
+  }
 }
 export const has = (videoId: string) => deckOf(videoId) !== null
 

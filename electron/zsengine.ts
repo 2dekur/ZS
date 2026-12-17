@@ -108,14 +108,23 @@ function expiryOf(formats: { url: string }[]): number {
   return (exps.length ? Math.min(...exps) : now + 5 * 3600_000) - 10 * 60_000
 }
 
+// Songs YouTube gave no stream for: why (for the log) and when. Asked again only after 10 s, so the player's own
+// retry fails at once instead of asking YouTube again.
+const misses = new Map<string, { why: string; at: number }>()
+export const whyNot = (videoId: string) => misses.get(videoId)?.why ?? ''
+
 async function resolveFresh(videoId: string): Promise<Resolved | null> {
   let visitor = await ensureVisitor().catch(() => null)
   const [vis, ios] = await Promise.allSettled([player(VISIONOS, videoId, visitor), player(IOS_PRODUCER, videoId)])
   let vj = vis.status === 'fulfilled' ? vis.value : null
-  const ij = ios.status === 'fulfilled' ? ios.value : null
+  let ij = ios.status === 'fulfilled' ? ios.value : null
   if (vj?.playabilityStatus?.status === 'LOGIN_REQUIRED') {
     visitor = await refreshVisitor().catch(() => null)
     vj = await player(VISIONOS, videoId, visitor).catch(() => null)
+  }
+  // Without a session YouTube sometimes asks the iPhone client to prove it is not a robot: with one it passes.
+  if (ij?.playabilityStatus?.status === 'LOGIN_REQUIRED' && vj?.playabilityStatus?.status !== 'LOGIN_REQUIRED') {
+    ij = await player(IOS_PRODUCER, videoId, visitor).catch(() => null)
   }
   let visF = playable(vj) ? parseFormats(vj, ua(VISIONOS)) : []
   if (!visF.length) {
@@ -123,12 +132,17 @@ async function resolveFresh(videoId: string): Promise<Resolved | null> {
     if (playable(vr)) visF = parseFormats(vr, ua(ANDROID_VR))
   }
   const iosF = playable(ij) ? parseFormats(ij, ua(IOS_PRODUCER)) : []
-  const formats = [...visF, ...iosF.filter((f) => !visF.some((v) => v.itag === f.itag))]
+  // Opus from one client, AAC from the other: when YouTube refuses one, the other still plays.
+  const formats = [...visF.filter((f) => !iosF.some((i) => i.itag === f.itag)), ...iosF]
   const loudnessDb = num(ij?.playerConfig?.audioConfig?.loudnessDb) ?? num(vj?.playerConfig?.audioConfig?.loudnessDb)
   if (formats.length) return { formats, loudnessDb, expires: expiryOf(formats), engine: 'zs' }
 
   const fb = await fallbackFormats(videoId)
   if (fb?.length) return { formats: fb, loudnessDb, expires: expiryOf(fb), engine: 'fallback' }
+  const said = (j: any, s: PromiseSettledResult<unknown>) =>
+    j?.playabilityStatus?.status ?? (s.status === 'rejected' ? String((s.reason as Error)?.message ?? s.reason) : 'no answer')
+  misses.set(videoId, { why: `VISIONOS ${said(vj, vis)}, IOS ${said(ij, ios)}, yt-dlp ${fb ? 'no format' : 'failed'}`, at: Date.now() })
+  if (misses.size > 50) misses.delete(misses.keys().next().value!)
   return null
 }
 
@@ -199,6 +213,7 @@ function scheduleSave() {
 export function resolve(videoId: string, opts: { force?: boolean } = {}): Promise<Resolved | null> {
   const hit = cache.get(videoId)
   if (!opts.force && hit && hit.expires > Date.now()) return Promise.resolve(hit)
+  if (!opts.force && Date.now() - (misses.get(videoId)?.at ?? 0) < 10_000) return Promise.resolve(null)
   const running = inflight.get(videoId)
   if (running) return running
   const p = resolveFresh(videoId)
