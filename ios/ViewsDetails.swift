@@ -181,10 +181,12 @@ struct TrackRowView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(PressScaleStyle(scale: 0.985))
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleStyle(scale: 0.985))
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
                 nav.openTrackMenu(track, playlistId: playlistId)
