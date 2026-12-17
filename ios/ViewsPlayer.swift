@@ -7,26 +7,84 @@ import SwiftUI
 struct FloatingLiquidTabBar: View {
     @EnvironmentObject private var theme: ThemeManager
     @EnvironmentObject private var nav: NavigationCoordinator
-    @Namespace private var tabNamespace
+
+    @State private var isDragging = false
+    @State private var dragCenterX: CGFloat? = nil
+    @State private var hoveredTab: AppTab? = nil
+
+    private let barHeight: CGFloat = 58
+    private let insetH: CGFloat = 5
 
     var body: some View {
         let p = theme.palette
-        HStack(spacing: 4) {
-            ForEach(AppTab.allCases, id: \.self) { t in
-                let isSelected = nav.tab == t
-                Button {
-                    nav.selectTab(t)
-                } label: {
-                    ZStack {
-                        if isSelected {
-                            Capsule(style: .continuous)
-                                .fill(Color.white.opacity(p.isOLED ? 0.14 : 0.13))
-                                .overlay(
-                                    Capsule(style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.7)
+        let tabs = AppTab.allCases
+
+        GeometryReader { geo in
+            let width = max(1, geo.size.width)
+            let slotWidth = (width - insetH * 2) / CGFloat(tabs.count)
+            let activeTab = hoveredTab ?? nav.tab
+            let restingX = insetH + slotWidth * (CGFloat(activeTab.rawValue) + 0.5)
+            let minX = insetH + slotWidth * 0.5
+            let maxX = width - insetH - slotWidth * 0.5
+            let lensX = dragCenterX.map { rubberClamp($0, min: minX, max: maxX) } ?? restingX
+
+            ZStack {
+                // Resting glass capsule + live inflating iOS 26 Liquid Glass lens droplet
+                let lensW = isDragging ? slotWidth * 1.18 : slotWidth
+                let lensH: CGFloat = isDragging ? 62 : 48
+
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: isDragging
+                                        ? [Color.white.opacity(0.22), p.accent.opacity(0.16), Color.white.opacity(0.06)]
+                                        : [Color.white.opacity(p.isOLED ? 0.14 : 0.13), Color.white.opacity(0.05)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
                                 )
-                                .matchedGeometryEffect(id: "activeTabCapsule", in: tabNamespace)
-                        }
+                            )
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: isDragging
+                                        ? [
+                                            Color.white.opacity(0.75),
+                                            p.accentLight.opacity(0.65),
+                                            p.violet.opacity(0.45),
+                                            Color.white.opacity(0.45),
+                                        ]
+                                        : [
+                                            Color.white.opacity(0.22),
+                                            Color.white.opacity(0.05),
+                                        ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: isDragging ? 1.4 : 0.7
+                            )
+                    )
+                    .shadow(
+                        color: isDragging ? p.accent.opacity(0.28) : Color.black.opacity(0.22),
+                        radius: isDragging ? 14 : 6,
+                        y: isDragging ? 4 : 2
+                    )
+                    .frame(width: lensW, height: lensH)
+                    .position(x: lensX, y: barHeight / 2)
+
+                // Tab icons & labels with live proximity magnification under the glass lens
+                HStack(spacing: 0) {
+                    ForEach(tabs, id: \.self) { t in
+                        let slotCenter = insetH + slotWidth * (CGFloat(t.rawValue) + 0.5)
+                        let dist = abs(lensX - slotCenter)
+                        let prox = max(0, 1 - dist / max(1, slotWidth))
+                        let isSelected = activeTab == t
+                        let iconScale: CGFloat = isDragging ? (1.0 + 0.15 * prox) : 1.0
+
                         VStack(spacing: 2) {
                             Image(systemName: isSelected ? t.activeIcon : t.icon)
                                 .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
@@ -34,20 +92,73 @@ struct FloatingLiquidTabBar: View {
                                 .font(.system(size: 10, weight: isSelected ? .bold : .medium))
                                 .lineLimit(1)
                         }
-                        .foregroundColor(isSelected ? p.textPrimary : p.textMuted)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .foregroundColor(
+                            isDragging
+                                ? (prox > 0.45 ? p.accentLight : p.textMuted)
+                                : (isSelected ? p.textPrimary : p.textMuted)
+                        )
+                        .scaleEffect(iconScale)
+                        .frame(width: slotWidth, height: barHeight)
+                        .contentShape(Rectangle())
                     }
-                    .frame(height: 48)
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, insetH)
             }
+            .contentShape(Capsule())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        if !isDragging {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) {
+                                isDragging = true
+                            }
+                        }
+                        dragCenterX = value.location.x
+                        let idx = tabIndex(at: value.location.x, slotWidth: slotWidth, count: tabs.count)
+                        let candidate = tabs[idx]
+                        if hoveredTab != candidate {
+                            hoveredTab = candidate
+                            if nav.tab != candidate {
+                                Haptics.selection()
+                                nav.tab = candidate
+                            }
+                        }
+                    }
+                    .onEnded { value in
+                        let idx = tabIndex(at: value.location.x, slotWidth: slotWidth, count: tabs.count)
+                        let target = tabs[idx]
+                        let wasTap = abs(value.translation.width) < 8 && abs(value.translation.height) < 8
+                        if wasTap {
+                            nav.selectTab(target)
+                        } else {
+                            if nav.tab != target {
+                                Haptics.light()
+                                nav.tab = target
+                            }
+                        }
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
+                            isDragging = false
+                            dragCenterX = nil
+                            hoveredTab = nil
+                        }
+                    }
+            )
+            .animation(.spring(response: 0.32, dampingFraction: 0.78), value: nav.tab)
         }
-        .padding(.horizontal, 5)
-        .frame(height: 58)
+        .frame(height: barHeight)
         .frame(maxWidth: 420)
         .background(LiquidGlassSurface(cornerRadius: 29, isElevated: true))
-        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: nav.tab)
+    }
+
+    private func tabIndex(at x: CGFloat, slotWidth: CGFloat, count: Int) -> Int {
+        let raw = Int(floor((x - insetH) / max(1, slotWidth)))
+        return min(max(0, raw), count - 1)
+    }
+
+    private func rubberClamp(_ x: CGFloat, min minVal: CGFloat, max maxVal: CGFloat) -> CGFloat {
+        if x < minVal { return minVal - (minVal - x) * 0.22 }
+        if x > maxVal { return maxVal + (x - maxVal) * 0.22 }
+        return x
     }
 }
 
@@ -100,11 +211,12 @@ struct MiniPlayerBar: View {
                                 }
                             }
                         }
-                        Spacer(minLength: 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
 
                 Button {
                     let nowLiked = library.toggleLike(track)
@@ -195,25 +307,8 @@ struct FullPlayerView: View {
     var body: some View {
         let p = theme.palette
         GeometryReader { geo in
-            let artSide = min(geo.size.width - 48, max(190, geo.size.height * 0.36))
-            ZStack {
-                p.bg.ignoresSafeArea()
-
-                if theme.dynamicGlow, let thumb = track?.thumbnail, !thumb.isEmpty {
-                    CachedAsyncImage(urlString: sizedThumb(thumb, px: 160), cornerRadius: 0)
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .blur(radius: 72)
-                        .opacity(p.isOLED ? 0.16 : 0.44)
-                        .clipped()
-                        .ignoresSafeArea()
-                    LinearGradient(
-                        colors: [p.bg.opacity(0.25), p.bg.opacity(0.88), p.bg],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .ignoresSafeArea()
-                }
-
+            let artSide = min(geo.size.width - 48, max(180, geo.size.height * 0.36))
+            Group {
                 if let track {
                     VStack(spacing: 0) {
                         Capsule()
@@ -222,7 +317,7 @@ struct FullPlayerView: View {
                             .padding(.top, 8)
 
                         // Top Bar
-                        HStack {
+                        HStack(spacing: 8) {
                             Button {
                                 nav.fullPlayerPresented = false
                             } label: {
@@ -231,8 +326,6 @@ struct FullPlayerView: View {
                                     .foregroundColor(p.textPrimary)
                                     .frame(width: 44, height: 44)
                             }
-
-                            Spacer()
 
                             VStack(spacing: 1) {
                                 Text("LECTURE DEPUIS")
@@ -243,8 +336,7 @@ struct FullPlayerView: View {
                                     .foregroundColor(p.textPrimary)
                                     .lineLimit(1)
                             }
-
-                            Spacer()
+                            .frame(maxWidth: .infinity)
 
                             Button {
                                 nav.openTrackMenu(track)
@@ -279,8 +371,8 @@ struct FullPlayerView: View {
                             }
                         }
                         .frame(maxWidth: .infinity)
-                        .frame(height: max(artSide + 12, 220))
-                        .padding(.horizontal, 24)
+                        .frame(height: max(artSide + 12, 210))
+                        .padding(.horizontal, 20)
 
                         Spacer(minLength: 10)
 
@@ -309,8 +401,7 @@ struct FullPlayerView: View {
                                             .lineLimit(1)
                                     }
                                 }
-
-                                Spacer()
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
                                 Button {
                                     let liked = library.toggleLike(track)
@@ -330,6 +421,7 @@ struct FullPlayerView: View {
                                         .font(.system(size: 11, weight: .bold))
                                     Text("\(meta.effectiveQuality.title) · \(meta.codec) \(meta.kbps) kbps")
                                         .font(.system(size: 11.5, weight: .semibold))
+                                        .lineLimit(1)
                                 }
                                 .foregroundColor(p.accentLight)
                                 .padding(.horizontal, 10)
@@ -339,7 +431,8 @@ struct FullPlayerView: View {
                                 .overlay(Capsule().strokeBorder(p.accentLight.opacity(0.28), lineWidth: 0.7))
                             }
                         }
-                        .padding(.horizontal, 24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
 
                         // Seek Scrubber
                         VStack(spacing: 4) {
@@ -363,7 +456,7 @@ struct FullPlayerView: View {
                             .font(.system(size: 12, weight: .medium).monospacedDigit())
                             .foregroundColor(p.textMuted)
                         }
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, 20)
                         .padding(.top, 12)
 
                         // Main Transport Controls
@@ -448,7 +541,7 @@ struct FullPlayerView: View {
                                 .frame(width: 44, height: 44)
                             }
                         }
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, 20)
                         .padding(.top, 10)
 
                         // Bottom Action Bar: Lyrics, AirPlay, Sleep Timer, Queue
@@ -507,12 +600,31 @@ struct FullPlayerView: View {
                                     .frame(width: 44, height: 44)
                             }
                         }
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, 20)
                         .padding(.top, 10)
                         .padding(.bottom, 10)
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .background {
+                ZStack {
+                    p.bg
+                    if theme.dynamicGlow, let thumb = track?.thumbnail, !thumb.isEmpty {
+                        CachedAsyncImage(urlString: sizedThumb(thumb, px: 160), cornerRadius: 0)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .blur(radius: 72)
+                            .opacity(p.isOLED ? 0.16 : 0.44)
+                            .clipped()
+                        LinearGradient(
+                            colors: [p.bg.opacity(0.25), p.bg.opacity(0.88), p.bg],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                }
+                .ignoresSafeArea()
             }
         }
         .offset(y: dismissOffsetY)

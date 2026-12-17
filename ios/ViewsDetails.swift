@@ -178,12 +178,13 @@ struct TrackRowView: View {
                                 .foregroundColor(p.textMuted)
                                 .lineLimit(1)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Spacer(minLength: 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressScaleStyle(scale: 0.985))
+                .buttonStyle(PressScaleStyle(scale: 0.985))
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
                 nav.openTrackMenu(track, playlistId: playlistId)
@@ -381,18 +382,8 @@ struct CollectionDetailView: View {
                     thumbnail: page.thumbnail.isEmpty ? item.thumbnail : page.thumbnail
                 )
                 LazyVStack(spacing: 0) {
-                    ZStack(alignment: .top) {
-                        if !p.isOLED && !displayCol.thumbnail.isEmpty {
-                            CachedAsyncImage(urlString: sizedThumb(displayCol.thumbnail, px: 120), cornerRadius: 0)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 300)
-                                .blur(radius: 50)
-                                .opacity(0.45)
-                                .clipped()
-                                .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
-                        }
-                        VStack(spacing: 10) {
-                            CachedAsyncImage(urlString: sizedThumb(displayCol.thumbnail, px: 544), cornerRadius: 12)
+                    VStack(spacing: 10) {
+                        CachedAsyncImage(urlString: sizedThumb(displayCol.thumbnail, px: 544), cornerRadius: 12)
                                 .frame(width: 210, height: 210)
                                 .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
 
@@ -483,7 +474,18 @@ struct CollectionDetailView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
                         .padding(.bottom, 14)
-                    }
+                        .frame(maxWidth: .infinity)
+                        .background(alignment: .top) {
+                            if !p.isOLED && !displayCol.thumbnail.isEmpty {
+                                CachedAsyncImage(urlString: sizedThumb(displayCol.thumbnail, px: 120), cornerRadius: 0)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 300)
+                                    .blur(radius: 50)
+                                    .opacity(0.45)
+                                    .clipped()
+                                    .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
+                            }
+                        }
 
                     ForEach(Array(page.tracks.enumerated()), id: \.offset) { idx, track in
                         TrackRowView(
@@ -500,6 +502,7 @@ struct CollectionDetailView: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, player.current != nil ? 142 : 84)
             }
         }
@@ -964,6 +967,7 @@ struct ArtistDetailView: View {
                         )
                     }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, player.current != nil ? 142 : 84)
             }
         }

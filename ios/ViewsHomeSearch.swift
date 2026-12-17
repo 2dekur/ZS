@@ -265,6 +265,7 @@ struct HomeView: View {
             .padding(.bottom, player.current != nil ? 142 : 84)
         }
         .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ZSBackgroundView())
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
@@ -515,7 +516,9 @@ struct SearchView: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ZSBackgroundView())
         .toolbar(.hidden, for: .navigationBar)
         .task {

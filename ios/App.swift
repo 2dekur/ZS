@@ -43,7 +43,7 @@ struct RootView: View {
                 FloatingLiquidTabBar()
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 6)
+            .padding(.bottom, 2)
             .animation(.spring(response: 0.36, dampingFraction: 0.82), value: player.current != nil)
             .animation(.spring(response: 0.30, dampingFraction: 0.82), value: player.toastMessage)
         }

@@ -249,6 +249,7 @@ struct LibraryView: View {
             .padding(.bottom, player.current != nil ? 142 : 84)
         }
         .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ZSBackgroundView())
         .toolbar(.hidden, for: .navigationBar)
         .alert("Nouvelle playlist", isPresented: $showNewPlaylist) {
@@ -706,6 +707,7 @@ struct SettingsView: View {
                 .padding(.bottom, player.current != nil ? 142 : 84)
             }
             .scrollIndicators(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(ZSBackgroundView())
             .toolbar(.hidden, for: .navigationBar)
         .task {
@@ -793,6 +795,7 @@ struct SettingsView: View {
                     .font(.system(size: 11.5))
                     .foregroundColor(p.textMuted)
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
