@@ -1,0 +1,40 @@
+{
+  "name": "Zsound",
+  "identifier": "app.zsound.source",
+  "subtitle": "La musique en bleu sur iOS",
+  "description": "Source officielle Zsound pour iOS — mises à jour automatiques via SideStore et AltStore.",
+  "iconURL": "https://raw.githubusercontent.com/2dekur/ZS/ios-app/icon-512.png",
+  "website": "https://github.com/2dekur/ZS",
+  "tintColor": "#2A5BF0",
+  "featuredApps": [
+    "app.zsound.proto"
+  ],
+  "apps": [
+    {
+      "name": "Zsound",
+      "bundleIdentifier": "app.zsound.proto",
+      "developerName": "Dekur",
+      "subtitle": "Musique en streaming, Liquid Glass & mode OLED",
+      "localizedDescription": "Zsound pour iOS : lecteur musical natif avec barre Liquid Glass, thèmes Zsound Bleu et Noir pur OLED, recherche instantanée, paroles synchronisées, qualité audio réglable et lecture écran verrouillé.",
+      "iconURL": "https://raw.githubusercontent.com/2dekur/ZS/ios-app/icon-512.png",
+      "tintColor": "#2A5BF0",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "2",
+          "date": "2026-12-17",
+          "localizedDescription": "Refonte complète Liquid Glass, thèmes Zsound Bleu et Noir pur OLED, qualité audio réglable, paroles synchronisées et AirPlay.",
+          "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.1.0/Zsound.ipa",
+          "size": 1046794,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
