@@ -28,15 +28,6 @@
           "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.1.5/Zsound.ipa",
           "size": 1046796,
           "minOSVersion": "16.0"
-        },
-        {
-          "version": "0.1.0",
-          "buildVersion": "2",
-          "date": "2026-12-17",
-          "localizedDescription": "Refonte complète Liquid Glass, thèmes Zsound Bleu et Noir pur OLED, qualité audio réglable, paroles synchronisées et AirPlay.",
-          "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.1.0/Zsound.ipa",
-          "size": 1046794,
-          "minOSVersion": "16.0"
         }
       ],
       "appPermissions": {
