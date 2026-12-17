@@ -19,7 +19,17 @@
       "iconURL": "https://raw.githubusercontent.com/2dekur/ZS/ios-app/icon-512.png",
       "tintColor": "#2A5BF0",
       "category": "entertainment",
-      "versions": [],
+      "versions": [
+        {
+          "version": "0.0.2",
+          "buildVersion": "2",
+          "date": "2026-12-17",
+          "localizedDescription": "Zsound iOS 0.0.2: switch to 0.0.x patch versioning",
+          "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.0.2/Zsound.ipa",
+          "size": 1046794,
+          "minOSVersion": "16.0"
+        }
+      ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
