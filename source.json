@@ -22,6 +22,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.0.9",
+          "buildVersion": "9",
+          "date": "2026-12-17",
+          "localizedDescription": "Zsound iOS 0.0.9: stop YouTube API burst, fix stale AVPlayerItem & restore smooth playback",
+          "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.0.9/Zsound.ipa",
+          "size": 1338624,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.0.8",
           "buildVersion": "8",
           "date": "2026-12-17",
@@ -91,11 +100,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.0.8",
+      "version": "0.0.9",
       "versionDate": "2026-12-17",
-      "versionDescription": "Zsound iOS 0.0.8: focus auto-updates on AltStore & full AltStore source schema",
-      "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.0.8/Zsound.ipa",
-      "size": 1340876
+      "versionDescription": "Zsound iOS 0.0.9: stop YouTube API burst, fix stale AVPlayerItem & restore smooth playback",
+      "downloadURL": "https://github.com/2dekur/ZS/releases/download/ios-v0.0.9/Zsound.ipa",
+      "size": 1338624
     }
   ],
   "news": []
