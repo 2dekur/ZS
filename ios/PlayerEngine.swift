@@ -52,6 +52,8 @@ final class PlayerEngine: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var sleepTimer: Timer?
     private var lastSecondCounted: Int = -1
+    private var listenedTrack: Track?
+    private var listenedSeconds: Int = 0
     private var resumeAtOnFirstPlay: Double = 0
     private var currentArtworkImage: UIImage?
 
@@ -197,6 +199,9 @@ final class PlayerEngine: ObservableObject {
             let rest = tracks.enumerated().filter { $0.offset != safeIndex }.map { $0.element }.shuffled()
             queue = [chosen] + rest
             playAt(0)
+            if library.smartShuffle {
+                applySmartShuffle(seed: chosen)
+            }
         } else {
             originalOrder = nil
             queue = tracks
@@ -204,11 +209,42 @@ final class PlayerEngine: ObservableObject {
         }
     }
 
+    /// Plays `seed` immediately, then builds a full 30-track ZS Algorithm mix around it in the background.
+    func playMix(from seed: Track, title: String? = nil) {
+        Haptics.light()
+        self.source = PlaySource(title: title ?? "Mix \(seed.title)", kind: .radio, id: seed.id)
+        self.shuffle = false
+        self.originalOrder = nil
+        self.queue = [seed]
+        playAt(0)
+        Task {
+            let profile = library.listenerProfile()
+            let mix = await YouTube.buildMix(
+                seed: seed,
+                profile: profile,
+                liked: library.likes,
+                recent: library.recents,
+                mode: library.algoMode,
+                limit: 30
+            )
+            guard current?.id == seed.id, !mix.isEmpty else { return }
+            let existing = Set(queue.map(\.id))
+            let added = mix.filter { !existing.contains($0.id) }
+            if !added.isEmpty {
+                queue.append(contentsOf: added)
+                if library.preloadNext { prefetchUpcoming(count: 2) }
+            }
+        }
+    }
+
     func playAt(_ i: Int, autoplay: Bool = true, resumeAt: Double = 0) {
         guard queue.indices.contains(i) else { return }
+        commitListen()
         index = i
         let track = queue[i]
         current = track
+        listenedTrack = track
+        listenedSeconds = 0
         currentTime = resumeAt
         duration = Double(track.seconds)
         lastSecondCounted = -1
@@ -270,6 +306,9 @@ final class PlayerEngine: ObservableObject {
                             self.seek(to: resumeAt)
                         }
                         self.updateLockScreen()
+                        if self.library.preloadNext {
+                            self.prefetchUpcoming(count: 2)
+                        }
                     } else if status == .failed {
                         self.isLoading = false
                         self.isPlaying = false
@@ -338,13 +377,17 @@ final class PlayerEngine: ObservableObject {
         } else {
             audio.pause()
         }
+        if !on { commitListen() }
         isPlaying = on
         updateLockScreen()
         saveSession()
     }
 
-    func next() {
-        Haptics.light()
+    func next(manual: Bool = true) {
+        if manual { Haptics.light() }
+        if manual, let cur = current, (isPlaying || listenedSeconds > 0), currentTime < max(20.0, duration * 0.25) {
+            library.recordSkip(cur)
+        }
         if queue.indices.contains(index + 1) {
             playAt(index + 1)
         } else if repeatMode == .all, !queue.isEmpty {
@@ -383,12 +426,15 @@ final class PlayerEngine: ObservableObject {
             originalOrder = queue
             let upcoming = queue.enumerated().filter { $0.offset > index }.map { $0.element }.shuffled()
             queue = Array(queue.prefix(index + 1)) + upcoming
+            if library.smartShuffle {
+                applySmartShuffle(seed: cur)
+            }
         } else if let original = originalOrder {
             queue = original
             originalOrder = nil
             index = queue.firstIndex(where: { $0.id == cur.id }) ?? 0
         }
-        showToast(shuffle ? "Lecture aléatoire activée" : "Lecture aléatoire désactivée")
+        showToast(shuffle ? (library.smartShuffle ? "Smart Shuffle activé" : "Lecture aléatoire activée") : "Lecture aléatoire désactivée")
     }
 
     func cycleRepeat() {
@@ -528,11 +574,22 @@ final class PlayerEngine: ObservableObject {
             return
         }
         if repeatMode == .one {
+            commitListen()
+            listenedTrack = current
+            listenedSeconds = 0
             seek(to: 0)
             setPlaying(true)
             return
         }
-        next()
+        next(manual: false)
+    }
+
+    private func commitListen() {
+        if let t = listenedTrack, listenedSeconds >= 1 {
+            library.recordListen(track: t, seconds: listenedSeconds)
+        }
+        listenedTrack = current
+        listenedSeconds = 0
     }
 
     private func tickTime(_ seconds: Double) {
@@ -546,6 +603,7 @@ final class PlayerEngine: ObservableObject {
             let whole = Int(seconds)
             if whole != lastSecondCounted {
                 lastSecondCounted = whole
+                listenedSeconds += 1
                 library.addListeningSeconds(1)
             }
         }
@@ -572,17 +630,47 @@ final class PlayerEngine: ObservableObject {
         return res
     }
 
+    private func prefetchUpcoming(count: Int) {
+        guard count > 0 else { return }
+        for offset in 1...count {
+            let idx = index + offset
+            guard queue.indices.contains(idx) else { break }
+            let upcoming = queue[idx]
+            Task {
+                _ = try? await resolveCached(videoId: upcoming.id)
+            }
+        }
+    }
+
     private func prefetchNextTrack() {
         guard let cur = current, prefetchedId != cur.id else { return }
         prefetchedId = cur.id
-        let nextIdx = index + 1
-        guard queue.indices.contains(nextIdx) else {
+        if !queue.indices.contains(index + 1) {
             topUpRadioIfNeeded()
             return
         }
-        let upcoming = queue[nextIdx]
+        prefetchUpcoming(count: 2)
+    }
+
+    private func applySmartShuffle(seed: Track) {
+        let baseUpcoming = Array(queue.dropFirst(index + 1))
+        guard !baseUpcoming.isEmpty else { return }
+        let existing = Set(queue.map(\.id))
+        let seedId = seed.id
         Task {
-            _ = try? await resolveCached(videoId: upcoming.id)
+            let recs = await YouTube.buildMix(
+                seed: seed,
+                profile: library.listenerProfile(),
+                liked: library.likes,
+                recent: library.recents,
+                mode: library.algoMode,
+                limit: 12
+            )
+            guard shuffle, current?.id == seedId else { return }
+            let fresh = recs.filter { !existing.contains($0.id) }
+            guard !fresh.isEmpty else { return }
+            let interleaved = ZSAlgorithm.interleave(baseUpcoming, with: fresh, every: 4)
+            queue = Array(queue.prefix(index + 1)) + interleaved
         }
     }
 
@@ -592,30 +680,39 @@ final class PlayerEngine: ObservableObject {
         guard !radioLoading, radioSeededId != cur.id else { return }
         radioLoading = true
         radioSeededId = cur.id
+        let profile = library.listenerProfile()
+        let liked = library.likes
+        let recent = library.recents
+        let mode = library.algoMode
         Task {
             defer { radioLoading = false }
-            if let list = try? await YouTube.radio(videoId: cur.id) {
-                let existing = Set(queue.map(\.id))
-                let added = list.filter { !existing.contains($0.id) }.prefix(20)
-                if !added.isEmpty {
-                    queue.append(contentsOf: added)
-                }
+            let list = await YouTube.buildMix(seed: cur, profile: profile, liked: liked, recent: recent, mode: mode, limit: 25)
+            let existing = Set(queue.map(\.id))
+            let added = list.filter { !existing.contains($0.id) }
+            if !added.isEmpty {
+                queue.append(contentsOf: added)
+                if library.preloadNext { prefetchUpcoming(count: 2) }
             }
         }
     }
 
     private func loadRadioAndContinue(from track: Track) async {
-        do {
-            let list = try await YouTube.radio(videoId: track.id)
-            let existing = Set(queue.map(\.id))
-            let added = list.filter { !existing.contains($0.id) }
-            if !added.isEmpty {
-                let startIdx = queue.count
-                queue.append(contentsOf: added)
-                playAt(startIdx)
-                return
-            }
-        } catch { }
+        let list = await YouTube.buildMix(
+            seed: track,
+            profile: library.listenerProfile(),
+            liked: library.likes,
+            recent: library.recents,
+            mode: library.algoMode,
+            limit: 25
+        )
+        let existing = Set(queue.map(\.id))
+        let added = list.filter { !existing.contains($0.id) }
+        if !added.isEmpty {
+            let startIdx = queue.count
+            queue.append(contentsOf: added)
+            playAt(startIdx)
+            return
+        }
         setPlaying(false)
     }
 

@@ -1,4 +1,4 @@
-// Zsound iOS: HomeView (Quick Grid, ZS Mix, Recents, Smart Radio, YT Music Shelves) & SearchView (Liquid Glass Search + Spotify-style Genre Tiles).
+// Zsound iOS: HomeView (Quick Grid, ZS Mix, Ton mix ZS via ZS Algorithm, Instant Cached Shelves) & SearchView.
 import SwiftUI
 
 struct HomeView: View {
@@ -8,9 +8,9 @@ struct HomeView: View {
     @EnvironmentObject private var nav: NavigationCoordinator
 
     @State private var shelves: [Shelf] = []
-    @State private var forYouTracks: [Track] = []
-    @State private var forYouSeedTitle: String = ""
-    @State private var isLoading = true
+    @State private var tonMixTracks: [Track] = []
+    @State private var tonMixKey: String = ""
+    @State private var isLoading = false
     @State private var loadError: String?
 
     private var greeting: String {
@@ -21,292 +21,355 @@ struct HomeView: View {
         return "Bonsoir"
     }
 
-    private var quickItems: [CollectionItem] {
-        var list: [CollectionItem] = []
-        if !library.likes.isEmpty {
-            list.append(CollectionItem(id: "liked", kind: .liked, title: "Titres likés"))
+    private enum QuickEntry: Identifiable {
+        case liked
+        case collection(CollectionItem)
+        case track(Track)
+
+        var id: String {
+            switch self {
+            case .liked: return "q-liked"
+            case .collection(let c): return "q-col-\(c.id)"
+            case .track(let t): return "q-trk-\(t.id)"
+            }
         }
-        list.append(contentsOf: library.recentCols)
-        return Array(list.prefix(6))
+    }
+
+    private var quickEntries: [QuickEntry] {
+        var out: [QuickEntry] = []
+        if !library.likes.isEmpty {
+            out.append(.liked)
+        }
+        for col in library.recentCols {
+            if out.count >= 6 { break }
+            out.append(.collection(col))
+        }
+        for t in library.recents {
+            if out.count >= 6 { break }
+            out.append(.track(t))
+        }
+        return out
     }
 
     var body: some View {
         let p = theme.palette
         let mixes = library.zsMixes()
+        let activeShelves = shelves.isEmpty ? library.cachedHomeShelves : shelves
 
-        ZStack {
-            ZSBackgroundView()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
-                    // Header: Zsound mark + Greeting + Wrapped shortcut
-                    HStack(spacing: 12) {
-                        ZsoundLogoMark(size: 30)
-                        Text(greeting)
-                            .font(.system(size: 30, weight: .heavy))
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 24) {
+                // Header: Zsound mark + Greeting + Wrapped shortcut
+                HStack(spacing: 12) {
+                    ZsoundLogoMark(size: 30)
+                    Text(greeting)
+                        .font(.system(size: 29, weight: .heavy))
+                        .foregroundColor(p.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer()
+                    Button {
+                        Haptics.light()
+                        nav.activeSheet = .wrapped
+                    } label: {
+                        Image(systemName: "chart.bar.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(p.accentLight)
+                            .frame(width: 38, height: 38)
+                            .background(p.cardFill)
+                            .clipShape(Circle())
+                            .overlay(Circle().strokeBorder(p.edge, lineWidth: 1))
+                    }
+                    .accessibilityLabel("ZS Wrapped")
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+
+                // First-run welcome card
+                if library.likes.isEmpty && library.recents.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Bienvenue sur Zsound")
+                            .font(.system(size: 18, weight: .bold))
                             .foregroundColor(p.textPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Spacer()
+                        Text("Recherche tes morceaux préférés, explore les genres et laisse l'algorithme ZS composer tes mix.")
+                            .font(.system(size: 14))
+                            .foregroundColor(p.textSecondary)
                         Button {
-                            Haptics.light()
-                            nav.activeSheet = .wrapped
+                            nav.selectTab(.search)
                         } label: {
-                            Image(systemName: "chart.bar.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(p.accentLight)
-                                .frame(width: 38, height: 38)
-                                .background(p.cardFill)
-                                .clipShape(Circle())
-                                .overlay(Circle().strokeBorder(p.edge, lineWidth: 1))
+                            Label("Rechercher un titre", systemImage: "magnifyingglass")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 18)
+                                .frame(height: 38)
+                                .background(p.accent)
+                                .clipShape(Capsule())
                         }
-                        .accessibilityLabel("ZS Wrapped")
+                        .buttonStyle(PressScaleStyle())
+                        .padding(.top, 4)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(LinearGradient(colors: [p.accent.opacity(0.35), p.violet.opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(p.edge, lineWidth: 1))
+                    .padding(.horizontal, 16)
+                }
+
+                // 2-column Quick Grid (up to 6 tiles)
+                if !quickEntries.isEmpty {
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.flexible(), spacing: 8),
+                            GridItem(.flexible(), spacing: 8),
+                        ],
+                        spacing: 8
+                    ) {
+                        ForEach(quickEntries) { entry in
+                            quickTile(entry, p: p)
+                        }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 10)
+                }
 
-                    // First-run welcome card
-                    if library.likes.isEmpty && library.recents.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Bienvenue sur Zsound")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundColor(p.textPrimary)
-                            Text("Recherche tes morceaux préférés, explore les genres et crée ta bibliothèque.")
-                                .font(.system(size: 14))
-                                .foregroundColor(p.textSecondary)
-                            Button {
-                                nav.selectTab(.search)
-                            } label: {
-                                Label("Rechercher un titre", systemImage: "magnifyingglass")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 18)
-                                    .frame(height: 38)
-                                    .background(p.accent)
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(PressScaleStyle())
-                            .padding(.top, 4)
-                        }
-                        .padding(18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .fill(LinearGradient(colors: [p.accent.opacity(0.35), p.violet.opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        )
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(p.edge, lineWidth: 1))
-                        .padding(.horizontal, 16)
-                    }
+                // ZS Mix Shelf (daily seeds + Zsound blue gradient + vector Z glyph)
+                if !mixes.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("ZS Mix")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundColor(p.textPrimary)
+                            .padding(.horizontal, 16)
 
-                    // 2-column Quick Grid (up to 6 tiles, matching Zsound Desktop)
-                    if !quickItems.isEmpty {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                            ForEach(quickItems) { col in
-                                Button {
-                                    Haptics.light()
-                                    if col.kind == .liked {
-                                        nav.push(.liked)
-                                    } else if col.kind == .artist {
-                                        nav.push(.artist(id: col.id, name: col.title))
-                                    } else {
-                                        nav.push(.collection(col))
-                                    }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        if col.kind == .liked {
-                                            LinearGradient(colors: [p.accent, p.violet], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                                .frame(width: 54, height: 54)
-                                                .overlay(Image(systemName: "heart.fill").font(.system(size: 20)).foregroundColor(.white))
-                                        } else {
-                                            CachedAsyncImage(
-                                                urlString: sizedThumb(col.thumbnail, px: 140),
-                                                cornerRadius: 0,
-                                                isCircle: col.kind == .artist
-                                            )
-                                            .frame(width: col.kind == .artist ? 44 : 54, height: col.kind == .artist ? 44 : 54)
-                                            .padding(.leading, col.kind == .artist ? 5 : 0)
-                                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(alignment: .top, spacing: 12) {
+                                ForEach(mixes) { mix in
+                                    Button {
+                                        Haptics.light()
+                                        nav.push(.zsMix(mix))
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            ZStack(alignment: .bottomLeading) {
+                                                CachedAsyncImage(urlString: sizedThumb(mix.thumbnail, px: 340), cornerRadius: 12)
+                                                    .frame(width: 148, height: 148)
 
-                                        Text(col.title)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundColor(p.textPrimary)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                        Spacer(minLength: 4)
-                                    }
-                                    .frame(height: 54)
-                                    .background(p.cardFill)
-                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(p.edge, lineWidth: 0.7))
-                                }
-                                .buttonStyle(PressScaleStyle(scale: 0.97))
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
+                                                LinearGradient(
+                                                    colors: [.clear, Color(hex: mix.accentHex).opacity(0.92)],
+                                                    startPoint: .top,
+                                                    endPoint: .bottom
+                                                )
+                                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    // ZS Mix Shelf (Signature Zsound blue overlay cards like Screenshot #1)
-                    if !mixes.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("ZS Mix")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundColor(p.textPrimary)
-                                .padding(.horizontal, 16)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                LazyHStack(alignment: .top, spacing: 12) {
-                                    ForEach(mixes) { mix in
-                                        Button {
-                                            Haptics.light()
-                                            nav.push(.zsMix(mix))
-                                        } label: {
-                                            VStack(alignment: .leading, spacing: 6) {
-                                                ZStack(alignment: .bottomLeading) {
-                                                    CachedAsyncImage(urlString: sizedThumb(mix.thumbnail, px: 340), cornerRadius: 12)
-                                                        .frame(width: 152, height: 152)
-
-                                                    LinearGradient(
-                                                        colors: [.clear, Color(hex: mix.accentHex).opacity(0.90)],
-                                                        startPoint: .top,
-                                                        endPoint: .bottom
-                                                    )
-                                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                                                    VStack(alignment: .leading) {
-                                                        Text("Z")
-                                                            .font(.system(size: 14, weight: .black, design: .rounded))
-                                                            .foregroundColor(.white.opacity(0.92))
-                                                        Spacer()
-                                                        Text(mix.title)
-                                                            .font(.system(size: 18, weight: .heavy))
-                                                            .foregroundColor(.white)
-                                                    }
-                                                    .padding(11)
+                                                VStack(alignment: .leading) {
+                                                    ZLogoGlyph()
+                                                        .stroke(.white.opacity(0.95), style: StrokeStyle(lineWidth: 3.4, lineCap: .round, lineJoin: .round))
+                                                        .frame(width: 16, height: 16)
+                                                    Spacer()
+                                                    Text(mix.title)
+                                                        .font(.system(size: 18, weight: .heavy))
+                                                        .foregroundColor(.white)
                                                 }
-                                                .frame(width: 152, height: 152)
-                                                .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
-
-                                                Text(mix.subtitle)
-                                                    .font(.system(size: 12.5))
-                                                    .foregroundColor(p.textMuted)
-                                                    .lineLimit(1)
+                                                .padding(11)
                                             }
-                                            .frame(width: 152, alignment: .leading)
+                                            .frame(width: 148, height: 148)
+                                            .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+
+                                            Text(mix.subtitle)
+                                                .font(.system(size: 12.5))
+                                                .foregroundColor(p.textMuted)
+                                                .lineLimit(1)
                                         }
-                                        .buttonStyle(PressScaleStyle())
+                                        .frame(width: 148, alignment: .leading)
                                     }
-                                }
-                                .padding(.horizontal, 16)
-                            }
-                        }
-                    }
-
-                    // Recently Played Shelf
-                    if !library.recents.isEmpty {
-                        let recents = Array(library.recents.prefix(20))
-                        ShelfView(
-                            shelf: Shelf(id: "home-recents", title: "Écoutés récemment", tracks: recents),
-                            onOpenCollection: { nav.push(.collection($0)) },
-                            onPlayTrack: { idx in
-                                player.playList(recents, startAt: idx, source: PlaySource(title: "Écoutés récemment", kind: .recent, id: "recent"))
-                            }
-                        )
-                    }
-
-                    // "Parce que tu as écouté ..."
-                    if !forYouTracks.isEmpty {
-                        ShelfView(
-                            shelf: Shelf(id: "home-foryou", title: "Parce que tu as écouté \(forYouSeedTitle)", tracks: forYouTracks),
-                            onOpenCollection: { nav.push(.collection($0)) },
-                            onPlayTrack: { idx in
-                                player.playList(forYouTracks, startAt: idx, source: PlaySource(title: "Mix \(forYouSeedTitle)", kind: .radio))
-                            }
-                        )
-                    }
-
-                    // YouTube Music Home Shelves
-                    if isLoading && shelves.isEmpty {
-                        ForEach(0..<2, id: \.self) { _ in
-                            VStack(alignment: .leading, spacing: 10) {
-                                RoundedRectangle(cornerRadius: 6).fill(p.cardFill).frame(width: 160, height: 20).padding(.horizontal, 16)
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 12) {
-                                        ForEach(0..<4, id: \.self) { _ in
-                                            RoundedRectangle(cornerRadius: 11).fill(p.cardFill).frame(width: 146, height: 180)
-                                        }
-                                    }
-                                    .padding(.horizontal, 16)
+                                    .buttonStyle(PressScaleStyle())
                                 }
                             }
-                        }
-                    } else if let loadError, shelves.isEmpty {
-                        VStack(spacing: 12) {
-                            Text(loadError)
-                                .font(.system(size: 14))
-                                .foregroundColor(p.textMuted)
-                            Button("Réessayer") {
-                                Task { await loadHome(force: true) }
-                            }
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 20)
-                            .frame(height: 38)
-                            .background(p.accent)
-                            .clipShape(Capsule())
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 32)
-                    } else {
-                        ForEach(shelves) { shelf in
-                            ShelfView(
-                                shelf: shelf,
-                                onOpenCollection: { col in
-                                    if col.kind == .artist {
-                                        nav.push(.artist(id: col.id, name: col.title))
-                                    } else {
-                                        nav.push(.collection(col))
-                                    }
-                                },
-                                onPlayTrack: { idx in
-                                    player.playList(shelf.tracks, startAt: idx, source: PlaySource(title: shelf.title, kind: .shelf))
-                                }
-                            )
+                            .padding(.horizontal, 16)
                         }
                     }
                 }
-                .padding(.bottom, 165)
+
+                // "Ton mix ZS" powered by the full PC ZS Algorithm
+                if !tonMixTracks.isEmpty {
+                    ShelfView(
+                        shelf: Shelf(id: "home-tonmix", title: "Ton mix ZS", tracks: tonMixTracks),
+                        onOpenCollection: { nav.push(.collection($0)) },
+                        onPlayTrack: { idx in
+                            player.playList(tonMixTracks, startAt: idx, source: PlaySource(title: "Ton mix ZS", kind: .mix))
+                        }
+                    )
+                }
+
+                // Recently Played Shelf
+                if !library.recents.isEmpty {
+                    let recents = Array(library.recents.prefix(20))
+                    ShelfView(
+                        shelf: Shelf(id: "home-recents", title: "Écoutés récemment", tracks: recents),
+                        onOpenCollection: { nav.push(.collection($0)) },
+                        onPlayTrack: { idx in
+                            player.playList(recents, startAt: idx, source: PlaySource(title: "Écoutés récemment", kind: .recent, id: "recent"))
+                        }
+                    )
+                }
+
+                // YouTube Music Home Shelves
+                if isLoading && activeShelves.isEmpty {
+                    ForEach(0..<2, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 10) {
+                            RoundedRectangle(cornerRadius: 6).fill(p.cardFill).frame(width: 160, height: 20).padding(.horizontal, 16)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 12) {
+                                    ForEach(0..<4, id: \.self) { _ in
+                                        RoundedRectangle(cornerRadius: 11).fill(p.cardFill).frame(width: 146, height: 180)
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                            }
+                        }
+                    }
+                } else if let loadError, activeShelves.isEmpty {
+                    VStack(spacing: 12) {
+                        Text(loadError)
+                            .font(.system(size: 14))
+                            .foregroundColor(p.textMuted)
+                        Button("Réessayer") {
+                            Task { await loadHome(force: true) }
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 20)
+                        .frame(height: 38)
+                        .background(p.accent)
+                        .clipShape(Capsule())
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
+                } else {
+                    ForEach(activeShelves) { shelf in
+                        ShelfView(
+                            shelf: shelf,
+                            onOpenCollection: { col in
+                                if col.kind == .artist {
+                                    nav.push(.artist(id: col.id, name: col.title))
+                                } else {
+                                    nav.push(.collection(col))
+                                }
+                            },
+                            onPlayTrack: { idx in
+                                player.playMix(from: shelf.tracks[idx], title: shelf.title)
+                            }
+                        )
+                    }
+                }
             }
-            .scrollIndicators(.hidden)
-            .refreshable {
-                await loadHome(force: true)
-            }
+            .padding(.bottom, player.current != nil ? 142 : 84)
         }
-        .navigationBarHidden(true)
+        .scrollIndicators(.hidden)
+        .background(ZSBackgroundView())
+        .toolbar(.hidden, for: .navigationBar)
+        .refreshable {
+            await loadHome(force: true)
+            await loadTonMix(force: true)
+        }
         .task {
-            if shelves.isEmpty {
+            if !library.isHomeCacheFresh() || shelves.isEmpty {
                 await loadHome(force: false)
             }
-            await loadForYouIfNeeded()
+            await loadTonMix(force: false)
+        }
+        .onChange(of: library.algoMode) { _ in
+            Task { await loadTonMix(force: true) }
         }
     }
 
+    @ViewBuilder
+    private func quickTile(_ entry: QuickEntry, p: ZSPalette) -> some View {
+        Button {
+            Haptics.light()
+            switch entry {
+            case .liked:
+                nav.push(.liked)
+            case .collection(let col):
+                if col.kind == .artist { nav.push(.artist(id: col.id, name: col.title)) }
+                else { nav.push(.collection(col)) }
+            case .track(let t):
+                player.playMix(from: t)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                switch entry {
+                case .liked:
+                    LinearGradient(colors: [p.accent, p.violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .frame(width: 54, height: 54)
+                        .overlay(Image(systemName: "heart.fill").font(.system(size: 19)).foregroundColor(.white))
+                case .collection(let col):
+                    CachedAsyncImage(
+                        urlString: sizedThumb(col.thumbnail, px: 140),
+                        cornerRadius: 0,
+                        isCircle: col.kind == .artist
+                    )
+                    .frame(width: col.kind == .artist ? 42 : 54, height: col.kind == .artist ? 42 : 54)
+                    .padding(.leading, col.kind == .artist ? 6 : 0)
+                case .track(let t):
+                    CachedAsyncImage(urlString: sizedThumb(t.thumbnail, px: 140), cornerRadius: 0)
+                        .frame(width: 54, height: 54)
+                }
+
+                Text({
+                    switch entry {
+                    case .liked: return "Titres likés"
+                    case .collection(let col): return col.title
+                    case .track(let t): return t.title
+                    }
+                }())
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(p.textPrimary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+
+                Spacer(minLength: 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 54)
+            .background(p.cardFill)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(p.edge, lineWidth: 0.7))
+        }
+        .buttonStyle(PressScaleStyle(scale: 0.97))
+    }
+
     private func loadHome(force: Bool) async {
-        if force || shelves.isEmpty { isLoading = true }
+        if force || (shelves.isEmpty && library.cachedHomeShelves.isEmpty) {
+            isLoading = true
+        }
         loadError = nil
         do {
-            shelves = try await YouTube.home()
+            let fresh = try await YouTube.home(forceRefresh: force)
+            shelves = fresh
+            library.saveHomeCache(fresh)
         } catch {
-            if shelves.isEmpty {
+            if shelves.isEmpty && library.cachedHomeShelves.isEmpty {
                 loadError = "Impossible de charger l'accueil. Vérifie ta connexion."
             }
         }
         isLoading = false
     }
 
-    private func loadForYouIfNeeded() async {
-        guard let seed = library.recents.first, seed.title != forYouSeedTitle else { return }
-        if let tracks = try? await YouTube.radio(videoId: seed.id), !tracks.isEmpty {
-            forYouSeedTitle = seed.title
-            forYouTracks = Array(tracks.prefix(18))
+    private func loadTonMix(force: Bool) async {
+        guard let seed = library.recents.first ?? library.likes.first else { return }
+        let key = "\(seed.id):\(library.algoMode.rawValue)"
+        if !force && tonMixKey == key && !tonMixTracks.isEmpty { return }
+        let mix = await YouTube.buildMix(
+            seed: seed,
+            profile: library.listenerProfile(),
+            liked: library.likes,
+            recent: library.recents,
+            mode: library.algoMode,
+            limit: 16
+        )
+        if !mix.isEmpty {
+            tonMixKey = key
+            tonMixTracks = mix
         }
     }
 }
@@ -340,122 +403,121 @@ struct SearchView: View {
 
     var body: some View {
         let p = theme.palette
-        ZStack {
-            ZSBackgroundView()
-            VStack(spacing: 0) {
-                if !isFocused && results == nil && query.isEmpty {
-                    HStack {
-                        Text("Recherche")
-                            .font(.system(size: 31, weight: .heavy))
-                            .foregroundColor(p.textPrimary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
+        VStack(spacing: 0) {
+            if !isFocused && results == nil && query.isEmpty {
+                HStack {
+                    Text("Recherche")
+                        .font(.system(size: 31, weight: .heavy))
+                        .foregroundColor(p.textPrimary)
+                    Spacer()
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+            }
 
-                // Liquid Glass Search Field
-                HStack(spacing: 10) {
-                    HStack(spacing: 9) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(isFocused ? p.accentLight : p.textSecondary)
+            // Liquid Glass Search Field
+            HStack(spacing: 10) {
+                HStack(spacing: 9) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(isFocused ? p.accentLight : p.textSecondary)
 
-                        TextField("Que souhaitez-vous écouter ?", text: $query)
-                            .focused($isFocused)
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(p.textPrimary)
-                            .tint(p.accentLight)
-                            .autocorrectionDisabled(true)
-                            .textInputAutocapitalization(.never)
-                            .submitLabel(.search)
-                            .onSubmit {
-                                Task { await executeSearch(query) }
-                            }
-                            .onChange(of: query) { newVal in
-                                handleQueryChange(newVal)
-                            }
-
-                        if !query.isEmpty {
-                            Button {
-                                query = ""
-                                suggestions = []
-                                results = nil
-                                searchError = nil
-                                isFocused = true
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 17))
-                                    .foregroundColor(p.textMuted)
-                            }
+                    TextField("Que souhaitez-vous écouter ?", text: $query)
+                        .focused($isFocused)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(p.textPrimary)
+                        .tint(p.accentLight)
+                        .autocorrectionDisabled(true)
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.search)
+                        .onSubmit {
+                            Task { await executeSearch(query) }
                         }
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 46)
-                    .background(
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .fill(p.accentLight.opacity(isFocused ? 0.14 : 0.08))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .strokeBorder(
-                                        isFocused ? p.accentLight.opacity(0.65) : p.edge,
-                                        lineWidth: isFocused ? 1.3 : 0.9
-                                    )
-                            )
-                    )
+                        .onChange(of: query) { newVal in
+                            handleQueryChange(newVal)
+                        }
 
-                    if isFocused || !query.isEmpty || results != nil {
-                        Button("Annuler") {
+                    if !query.isEmpty {
+                        Button {
                             query = ""
                             suggestions = []
                             results = nil
                             searchError = nil
-                            isFocused = false
+                            isFocused = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 17))
+                                .foregroundColor(p.textMuted)
                         }
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(p.textPrimary)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 14)
+                .frame(height: 46)
+                .background(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .fill(p.accentLight.opacity(isFocused ? 0.14 : 0.08))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .strokeBorder(
+                                    isFocused ? p.accentLight.opacity(0.65) : p.edge,
+                                    lineWidth: isFocused ? 1.3 : 0.9
+                                )
+                        )
+                )
 
-                ScrollView {
-                    if isSearching {
-                        VStack(spacing: 10) {
-                            ForEach(0..<8, id: \.self) { _ in
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(p.cardFill)
-                                    .frame(height: 54)
-                                    .padding(.horizontal, 16)
-                            }
-                        }
-                        .padding(.top, 12)
-                    } else if let searchError {
-                        VStack(spacing: 12) {
-                            Text(searchError).foregroundColor(p.textMuted)
-                            Button("Réessayer") { Task { await executeSearch(query) } }
-                                .padding(.horizontal, 18).padding(.vertical, 9)
-                                .background(p.accent).foregroundColor(.white).clipShape(Capsule())
-                        }
-                        .padding(.top, 48)
-                    } else if let results {
-                        resultsView(results, p: p)
-                    } else if !suggestions.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        suggestionsView(p: p)
-                    } else {
-                        idleGenresView(p: p)
+                if isFocused || !query.isEmpty || results != nil {
+                    Button("Annuler") {
+                        query = ""
+                        suggestions = []
+                        results = nil
+                        searchError = nil
+                        isFocused = false
                     }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(p.textPrimary)
                 }
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+
+            ScrollView {
+                if isSearching {
+                    VStack(spacing: 10) {
+                        ForEach(0..<8, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(p.cardFill)
+                                .frame(height: 54)
+                                .padding(.horizontal, 16)
+                        }
+                    }
+                    .padding(.top, 12)
+                } else if let searchError {
+                    VStack(spacing: 12) {
+                        Text(searchError).foregroundColor(p.textMuted)
+                        Button("Réessayer") { Task { await executeSearch(query) } }
+                            .padding(.horizontal, 18).padding(.vertical, 9)
+                            .background(p.accent).foregroundColor(.white).clipShape(Capsule())
+                    }
+                    .padding(.top, 48)
+                    .frame(maxWidth: .infinity)
+                } else if let results {
+                    resultsView(results, p: p)
+                } else if !suggestions.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    suggestionsView(p: p)
+                } else {
+                    idleGenresView(p: p)
+                }
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .navigationBarHidden(true)
+        .background(ZSBackgroundView())
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             if moodGroups.isEmpty {
                 moodGroups = (try? await YouTube.moods()) ?? []
@@ -528,7 +590,7 @@ struct SearchView: View {
                 }
             }
         }
-        .padding(.bottom, 160)
+        .padding(.bottom, player.current != nil ? 142 : 84)
     }
 
     @ViewBuilder
@@ -574,7 +636,7 @@ struct SearchView: View {
             if moodGroups.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     ForEach(0..<8, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 12).fill(p.cardFill).frame(height: 94)
+                        RoundedRectangle(cornerRadius: 12).fill(p.cardFill).frame(height: 92)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -600,7 +662,7 @@ struct SearchView: View {
             }
         }
         .padding(.top, 8)
-        .padding(.bottom, 165)
+        .padding(.bottom, player.current != nil ? 142 : 84)
     }
 
     @ViewBuilder
@@ -654,10 +716,10 @@ struct SearchView: View {
                                     cornerRadius: 10,
                                     isCircle: top.kind == .artist
                                 )
-                                .frame(width: 76, height: 76)
+                                .frame(width: 72, height: 72)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(top.title)
-                                        .font(.system(size: 20, weight: .heavy))
+                                        .font(.system(size: 19, weight: .heavy))
                                         .foregroundColor(p.textPrimary)
                                         .lineLimit(1)
                                     Text(top.kind.labelFR)
@@ -773,7 +835,7 @@ struct SearchView: View {
                 }
             }
         }
-        .padding(.bottom, 165)
+        .padding(.bottom, player.current != nil ? 142 : 84)
     }
 }
 
@@ -803,7 +865,7 @@ private struct MoodTileCard: View {
                         VStack {
                             Spacer()
                             CachedAsyncImage(urlString: sizedThumb(coverURL, px: 200), cornerRadius: 8)
-                                .frame(width: 66, height: 66)
+                                .frame(width: 60, height: 60)
                                 .shadow(color: .black.opacity(0.35), radius: 8, x: -2, y: 4)
                                 .rotationEffect(.degrees(22))
                                 .offset(x: 10, y: 12)
@@ -812,14 +874,17 @@ private struct MoodTileCard: View {
                 }
 
                 Text(mood.title)
-                    .font(.system(size: 15.5, weight: .heavy))
+                    .font(.system(size: 15, weight: .heavy))
                     .foregroundColor(.white)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                    .padding(12)
+                    .padding(.top, 11)
+                    .padding(.leading, 12)
+                    .padding(.trailing, 52)
                     .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
             }
-            .frame(height: 94)
+            .frame(maxWidth: .infinity)
+            .frame(height: 92)
             .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)

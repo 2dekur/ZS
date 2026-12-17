@@ -91,4 +91,50 @@ precondition(parsedLrc[1].text == "Refrain" && parsedLrc[1].time == 10.25, "lrc 
 precondition(parsedLrc[2].text == "Deuxième ligne", "lrc line 2 failed")
 precondition(parsedLrc[3].text == "Refrain" && parsedLrc[3].time == 30.0, "lrc line 3 failed")
 
+// 5. ZSAlgorithm (PC port)
+let keySample = Track(id: "k1", title: "Mélo Décalé (Live) - Remastered", artist: "Tiakola, Leto", seconds: 180)
+precondition(ZSAlgorithm.trackKey(keySample) == "melo decale|tiakola", "trackKey failed: \(ZSAlgorithm.trackKey(keySample))")
+
+let seedTrack = Track(id: "s0", title: "Canon", artist: "La Mano 1.9", seconds: 170)
+let radioA = [
+    Track(id: "r1", title: "Canon (Slowed + Reverb)", artist: "La Mano 1.9", seconds: 200), // variant filtered
+    Track(id: "r2", title: "Track Skip", artist: "BadArtist", seconds: 160), // skipped >= 2
+    Track(id: "r3", title: "Track A", artist: "Artiste A", seconds: 170),
+    Track(id: "r4", title: "Track A2", artist: "Artiste A", seconds: 175),
+    Track(id: "r5", title: "Track B", artist: "Artiste B", seconds: 180),
+]
+let radioB = [
+    Track(id: "r5", title: "Track B", artist: "Artiste B", seconds: 180), // consensus boost
+    Track(id: "r6", title: "Track C", artist: "Artiste C", seconds: 190),
+]
+let prof = ListenerProfile(
+    likedArtists: ["artiste b"],
+    knownArtists: ["artiste b"],
+    recentIds: [],
+    skippedTracks: ["r2": 2],
+    skippedArtists: [:]
+)
+let mix = ZSAlgorithm.buildMix(seed: seedTrack, radios: [radioA, radioB], profile: prof, mode: .balanced, limit: 10)
+precondition(!mix.contains(where: { $0.id == "r1" || $0.id == "r2" }), "buildMix filter failed")
+precondition(mix.first?.id == "r5", "buildMix ranking/consensus failed: \(mix.map(\.id))")
+// Artist gap >= 2 in balanced mode: r3 and r4 (both Artiste A) should be separated by r6 (Artiste C)
+if let i3 = mix.firstIndex(where: { $0.id == "r3" }), let i4 = mix.firstIndex(where: { $0.id == "r4" }) {
+    precondition(abs(i4 - i3) >= 2, "buildMix artist gap failed")
+}
+
+let interleaved = ZSAlgorithm.interleave([1, 2, 3, 4, 5], with: [99], every: 4)
+precondition(interleaved == [1, 2, 3, 4, 99, 5], "interleave failed: \(interleaved)")
+
+let now = Date()
+let log = [
+    PlayRecord(track: seedTrack, at: now, secs: 120),
+    PlayRecord(track: seedTrack, at: now, secs: 120),
+    PlayRecord(track: seedTrack, at: now, secs: 120),
+    PlayRecord(track: Track(id: "short", title: "Skip", artist: "X", seconds: 200), at: now, secs: 5),
+]
+precondition(ZSAlgorithm.onRepeat(log: log, now: now).map(\.id) == ["s0"], "onRepeat failed")
+let summary = ZSAlgorithm.summarize(log: log, since: now.addingTimeInterval(-60))
+precondition(summary.plays == 3 && summary.minutes == 6, "summarize failed: \(summary)")
+precondition(ZSAlgorithm.zsMixSeeds(log: log, liked: [], recent: [], now: now).map(\.id) == ["s0"], "zsMixSeeds failed")
+
 print("all iOS core checks ok")

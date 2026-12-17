@@ -10,6 +10,76 @@ actor VisitorStore {
     }
 }
 
+actor ResponseCache {
+    private var homeCache: (value: [Shelf], exp: Date)?
+    private var moodsCache: (value: [MoodGroup], exp: Date)?
+    private var moodShelves: [String: (value: [Shelf], exp: Date)] = [:]
+    private var collections: [String: (value: CollectionPage, exp: Date)] = [:]
+    private var artists: [String: (value: ArtistPage, exp: Date)] = [:]
+    private var radios: [String: (value: [Track], exp: Date)] = [:]
+
+    func getHome() -> [Shelf]? {
+        guard let hit = homeCache, hit.exp > Date() else { return nil }
+        return hit.value
+    }
+    func setHome(_ value: [Shelf]) {
+        homeCache = (value, Date().addingTimeInterval(900))
+    }
+
+    func getMoods() -> [MoodGroup]? {
+        guard let hit = moodsCache, hit.exp > Date() else { return nil }
+        return hit.value
+    }
+    func setMoods(_ value: [MoodGroup]) {
+        moodsCache = (value, Date().addingTimeInterval(21600))
+    }
+
+    func getMood(_ params: String) -> [Shelf]? {
+        guard let hit = moodShelves[params], hit.exp > Date() else { return nil }
+        return hit.value
+    }
+    func setMood(_ params: String, _ value: [Shelf]) {
+        if moodShelves.count > 60 { moodShelves.removeAll(keepingCapacity: true) }
+        moodShelves[params] = (value, Date().addingTimeInterval(1200))
+    }
+
+    func getCollection(_ id: String) -> CollectionPage? {
+        guard let hit = collections[id], hit.exp > Date() else { return nil }
+        return hit.value
+    }
+    func setCollection(_ id: String, _ value: CollectionPage) {
+        if collections.count > 80 { collections.removeAll(keepingCapacity: true) }
+        collections[id] = (value, Date().addingTimeInterval(1200))
+    }
+
+    func getArtist(_ id: String) -> ArtistPage? {
+        guard let hit = artists[id], hit.exp > Date() else { return nil }
+        return hit.value
+    }
+    func setArtist(_ id: String, _ value: ArtistPage) {
+        if artists.count > 80 { artists.removeAll(keepingCapacity: true) }
+        artists[id] = (value, Date().addingTimeInterval(1200))
+    }
+
+    func getRadio(_ key: String) -> [Track]? {
+        guard let hit = radios[key], hit.exp > Date() else { return nil }
+        return hit.value
+    }
+    func setRadio(_ key: String, _ value: [Track]) {
+        if radios.count > 120 { radios.removeAll(keepingCapacity: true) }
+        radios[key] = (value, Date().addingTimeInterval(600))
+    }
+
+    func clearAll() {
+        homeCache = nil
+        moodsCache = nil
+        moodShelves.removeAll()
+        collections.removeAll()
+        artists.removeAll()
+        radios.removeAll()
+    }
+}
+
 enum YouTube {
     static let producerUserAgent = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
     static let webUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
@@ -23,6 +93,11 @@ enum YouTube {
         "gl": "FR",
     ]
     private static let visitor = VisitorStore()
+    private static let responseCache = ResponseCache()
+
+    static func clearCache() async {
+        await responseCache.clearAll()
+    }
 
     private static let session: URLSession = {
         let cfg = URLSessionConfiguration.default
@@ -92,7 +167,10 @@ enum YouTube {
         return Array(out.prefix(6))
     }
 
-    static func home() async throws -> [Shelf] {
+    static func home(forceRefresh: Bool = false) async throws -> [Shelf] {
+        if !forceRefresh, let hit = await responseCache.getHome() {
+            return hit
+        }
         let first = try await browse(browseId: "FEmusic_home")
         let tabContent = first["contents"] as? [String: Any]
         let single = tabContent?["singleColumnBrowseResultsRenderer"] as? [String: Any]
@@ -116,17 +194,23 @@ enum YouTube {
             section = contContents?["sectionListContinuation"] as? [String: Any]
             contents.append(contentsOf: (section?["contents"] as? [[String: Any]]) ?? [])
         }
-        return contents.compactMap { parseShelf($0["musicCarouselShelfRenderer"]) }
+        let out = contents.compactMap { parseShelf($0["musicCarouselShelfRenderer"]) }
+        if !out.isEmpty { await responseCache.setHome(out) }
+        return out
     }
 
     static func moods() async throws -> [MoodGroup] {
+        if let hit = await responseCache.getMoods() { return hit }
         let json = try await browse(browseId: "FEmusic_moods_and_genres")
-        return parseMoods(json)
+        let out = parseMoods(json)
+        if !out.isEmpty { await responseCache.setMoods(out) }
+        return out
     }
 
     static func mood(params: String) async throws -> [Shelf] {
+        if let hit = await responseCache.getMood(params) { return hit }
         let json = try await browse(browseId: "FEmusic_moods_and_genres_category", params: params)
-        return sectionsOf(json).compactMap { section -> Shelf? in
+        let out: [Shelf] = sectionsOf(json).compactMap { section -> Shelf? in
             if let shelf = section["musicCarouselShelfRenderer"] {
                 return parseShelf(shelf)
             }
@@ -141,6 +225,8 @@ enum YouTube {
             }
             return nil
         }
+        if !out.isEmpty { await responseCache.setMood(params, out) }
+        return out
     }
 
     static func moodCover(params: String) async throws -> String? {
@@ -157,6 +243,7 @@ enum YouTube {
     }
 
     static func collection(id: String, pages: Int = 2) async throws -> CollectionPage {
+        if let hit = await responseCache.getCollection(id) { return hit }
         let json = try await browse(browseId: id)
         let two = (json["contents"] as? [String: Any])?["twoColumnBrowseResultsRenderer"] as? [String: Any]
         let tabs = (two?["tabs"] as? [[String: Any]]) ?? []
@@ -206,7 +293,7 @@ enum YouTube {
             )
         }
 
-        return CollectionPage(
+        let page = CollectionPage(
             id: id,
             kind: kindOf(id) ?? .playlist,
             title: title,
@@ -216,9 +303,12 @@ enum YouTube {
             thumbnail: thumbnail,
             tracks: tracks
         )
+        await responseCache.setCollection(id, page)
+        return page
     }
 
     static func artist(id: String) async throws -> ArtistPage {
+        if let hit = await responseCache.getArtist(id) { return hit }
         let json = try await browse(browseId: id)
         let header = json["header"] as? [String: Any]
         let head = (header?["musicImmersiveHeaderRenderer"] as? [String: Any])
@@ -242,7 +332,7 @@ enum YouTube {
         }
         let shelves = sections.compactMap { parseShelf($0["musicCarouselShelfRenderer"]) }
 
-        return ArtistPage(
+        let page = ArtistPage(
             id: id,
             name: name,
             subtitle: subtitle,
@@ -252,10 +342,14 @@ enum YouTube {
             topSongs: topSongs,
             shelves: shelves
         )
+        await responseCache.setArtist(id, page)
+        return page
     }
 
     static func radio(videoId: String, playlistId: String? = nil) async throws -> [Track] {
         let listId = playlistId ?? "RDAMVM\(videoId)"
+        let cacheKey = "\(videoId)|\(listId)"
+        if let hit = await responseCache.getRadio(cacheKey) { return hit }
         let body: [String: Any] = [
             "context": ["client": webClient],
             "videoId": videoId,
@@ -276,9 +370,38 @@ enum YouTube {
         let panel = (queue?["content"] as? [String: Any])?["playlistPanelRenderer"] as? [String: Any]
         let items = (panel?["contents"] as? [[String: Any]]) ?? []
         let keepSeed = listId.hasPrefix("RDEM")
-        return items
+        let out = items
             .compactMap { parsePanelItem($0["playlistPanelVideoRenderer"] as? [String: Any]) }
             .filter { keepSeed || $0.id != videoId }
+        if !out.isEmpty { await responseCache.setRadio(cacheKey, out) }
+        return out
+    }
+
+    /// Zsound PC algorithm: blends the seed's radio with radios from picked user seeds in parallel, then ranks & spaces artists.
+    static func buildMix(
+        seed: Track,
+        profile: ListenerProfile,
+        liked: [Track],
+        recent: [Track],
+        mode: AlgoMode,
+        limit: Int = 30
+    ) async -> [Track] {
+        let extra = ZSAlgorithm.pickSeeds(current: seed, liked: liked, recent: recent, mode: mode)
+        let allSeeds = [seed] + extra
+        let radios: [[Track]] = await withTaskGroup(of: (Int, [Track]).self) { group in
+            for (idx, s) in allSeeds.enumerated() {
+                group.addTask {
+                    let tracks = (try? await radio(videoId: s.id)) ?? []
+                    return (idx, tracks)
+                }
+            }
+            var buckets = [[Track]](repeating: [], count: allSeeds.count)
+            for await (idx, tracks) in group {
+                buckets[idx] = tracks
+            }
+            return buckets
+        }
+        return ZSAlgorithm.buildMix(seed: seed, radios: radios, profile: profile, mode: mode, limit: limit)
     }
 
     // MARK: - Audio Stream Resolution (from the phone itself)

@@ -42,6 +42,9 @@ enum NavigationRoute: Hashable {
     case localPlaylist(id: String)
     case liked
     case recents
+    case onRepeat
+    case momentMix
+    case forgotten
     case zsMix(ZSMix)
 }
 
@@ -346,162 +349,162 @@ struct CollectionDetailView: View {
 
     var body: some View {
         let p = theme.palette
-        ZStack {
-            ZSBackgroundView()
-            ScrollView {
-                if isLoading {
-                    VStack(spacing: 16) {
-                        RoundedRectangle(cornerRadius: 12)
+        ScrollView {
+            if isLoading {
+                VStack(spacing: 16) {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(p.cardFill)
+                        .frame(width: 220, height: 220)
+                        .padding(.top, 24)
+                    ForEach(0..<7, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 10)
                             .fill(p.cardFill)
-                            .frame(width: 220, height: 220)
-                            .padding(.top, 24)
-                        ForEach(0..<7, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(p.cardFill)
-                                .frame(height: 54)
-                                .padding(.horizontal, 16)
+                            .frame(height: 54)
+                            .padding(.horizontal, 16)
+                    }
+                }
+            } else if let error {
+                VStack(spacing: 14) {
+                    Text(error).foregroundColor(p.textMuted).multilineTextAlignment(.center)
+                    Button("Réessayer") { Task { await load() } }
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(p.accent).foregroundColor(.white).clipShape(Capsule())
+                }
+                .padding(.top, 80)
+                .frame(maxWidth: .infinity)
+            } else if let page {
+                let displayCol = CollectionItem(
+                    id: page.id,
+                    kind: page.kind,
+                    title: page.title.isEmpty ? item.title : page.title,
+                    subtitle: page.subtitle.isEmpty ? item.subtitle : page.subtitle,
+                    thumbnail: page.thumbnail.isEmpty ? item.thumbnail : page.thumbnail
+                )
+                LazyVStack(spacing: 0) {
+                    ZStack(alignment: .top) {
+                        if !p.isOLED && !displayCol.thumbnail.isEmpty {
+                            CachedAsyncImage(urlString: sizedThumb(displayCol.thumbnail, px: 120), cornerRadius: 0)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 300)
+                                .blur(radius: 50)
+                                .opacity(0.45)
+                                .clipped()
+                                .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
                         }
-                    }
-                } else if let error {
-                    VStack(spacing: 14) {
-                        Text(error).foregroundColor(p.textMuted).multilineTextAlignment(.center)
-                        Button("Réessayer") { Task { await load() } }
-                            .padding(.horizontal, 20).padding(.vertical, 10)
-                            .background(p.accent).foregroundColor(.white).clipShape(Capsule())
-                    }
-                    .padding(.top, 80)
-                } else if let page {
-                    let displayCol = CollectionItem(
-                        id: page.id,
-                        kind: page.kind,
-                        title: page.title.isEmpty ? item.title : page.title,
-                        subtitle: page.subtitle.isEmpty ? item.subtitle : page.subtitle,
-                        thumbnail: page.thumbnail.isEmpty ? item.thumbnail : page.thumbnail
-                    )
-                    LazyVStack(spacing: 0) {
-                        ZStack(alignment: .top) {
-                            if !p.isOLED && !displayCol.thumbnail.isEmpty {
-                                CachedAsyncImage(urlString: sizedThumb(displayCol.thumbnail, px: 120), cornerRadius: 0)
-                                    .frame(height: 320)
-                                    .blur(radius: 55)
-                                    .opacity(0.45)
-                                    .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
-                                    .ignoresSafeArea(edges: .top)
-                            }
-                            VStack(spacing: 10) {
-                                CachedAsyncImage(urlString: sizedThumb(displayCol.thumbnail, px: 544), cornerRadius: 12)
-                                    .frame(width: 224, height: 224)
-                                    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+                        VStack(spacing: 10) {
+                            CachedAsyncImage(urlString: sizedThumb(displayCol.thumbnail, px: 544), cornerRadius: 12)
+                                .frame(width: 210, height: 210)
+                                .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
 
-                                Text(displayCol.title)
-                                    .font(.system(size: 24, weight: .heavy))
-                                    .foregroundColor(p.textPrimary)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.top, 6)
+                            Text(displayCol.title)
+                                .font(.system(size: 24, weight: .heavy))
+                                .foregroundColor(p.textPrimary)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 6)
 
-                                if !page.artist.isEmpty {
-                                    if let aId = page.artistId {
-                                        Button {
-                                            nav.push(.artist(id: aId, name: page.artist))
-                                        } label: {
-                                            Text(page.artist)
-                                                .font(.system(size: 15, weight: .semibold))
-                                                .foregroundColor(p.accentLight)
-                                        }
-                                    } else {
+                            if !page.artist.isEmpty {
+                                if let aId = page.artistId {
+                                    Button {
+                                        nav.push(.artist(id: aId, name: page.artist))
+                                    } label: {
                                         Text(page.artist)
                                             .font(.system(size: 15, weight: .semibold))
                                             .foregroundColor(p.accentLight)
                                     }
+                                } else {
+                                    Text(page.artist)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundColor(p.accentLight)
                                 }
-
-                                Text([page.subtitle, pluralFR(page.tracks.count, "titre"), formatTotalDuration(page.tracks)]
-                                    .filter { !$0.isEmpty }
-                                    .joined(separator: " · "))
-                                    .font(.system(size: 13))
-                                    .foregroundColor(p.textMuted)
-
-                                HStack(spacing: 12) {
-                                    Button {
-                                        let saved = library.toggleSave(displayCol)
-                                        player.showToast(saved ? "Ajouté à ta bibliothèque" : "Retiré de ta bibliothèque")
-                                    } label: {
-                                        Image(systemName: library.isSaved(displayCol.id) ? "heart.fill" : "heart")
-                                            .font(.system(size: 18, weight: .semibold))
-                                            .foregroundColor(library.isSaved(displayCol.id) ? p.accentLight : p.textPrimary)
-                                            .frame(width: 44, height: 44)
-                                            .background(p.cardFill)
-                                            .clipShape(Circle())
-                                            .overlay(Circle().strokeBorder(p.edge, lineWidth: 1))
-                                    }
-
-                                    Spacer()
-
-                                    Button {
-                                        let rand = Int.random(in: 0..<max(1, page.tracks.count))
-                                        player.playList(
-                                            page.tracks,
-                                            startAt: rand,
-                                            source: PlaySource(title: displayCol.title, kind: displayCol.kind, id: displayCol.id),
-                                            shuffle: true
-                                        )
-                                        library.rememberCollection(displayCol)
-                                    } label: {
-                                        Image(systemName: "shuffle")
-                                            .font(.system(size: 18, weight: .semibold))
-                                            .foregroundColor(p.textPrimary)
-                                            .frame(width: 44, height: 44)
-                                            .background(p.cardFill)
-                                            .clipShape(Circle())
-                                            .overlay(Circle().strokeBorder(p.edge, lineWidth: 1))
-                                    }
-
-                                    Button {
-                                        player.playList(
-                                            page.tracks,
-                                            startAt: 0,
-                                            source: PlaySource(title: displayCol.title, kind: displayCol.kind, id: displayCol.id),
-                                            shuffle: false
-                                        )
-                                        library.rememberCollection(displayCol)
-                                    } label: {
-                                        Image(systemName: "play.fill")
-                                            .font(.system(size: 22))
-                                            .foregroundColor(.white)
-                                            .frame(width: 56, height: 56)
-                                            .background(p.accent)
-                                            .clipShape(Circle())
-                                            .shadow(color: p.accent.opacity(0.45), radius: 14, y: 6)
-                                    }
-                                    .buttonStyle(PressScaleStyle())
-                                }
-                                .padding(.top, 8)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 12)
-                            .padding(.bottom, 14)
+
+                            Text([page.subtitle, pluralFR(page.tracks.count, "titre"), formatTotalDuration(page.tracks)]
+                                .filter { !$0.isEmpty }
+                                .joined(separator: " · "))
+                                .font(.system(size: 13))
+                                .foregroundColor(p.textMuted)
+
+                            HStack(spacing: 12) {
+                                Button {
+                                    let saved = library.toggleSave(displayCol)
+                                    player.showToast(saved ? "Ajouté à ta bibliothèque" : "Retiré de ta bibliothèque")
+                                } label: {
+                                    Image(systemName: library.isSaved(displayCol.id) ? "heart.fill" : "heart")
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .foregroundColor(library.isSaved(displayCol.id) ? p.accentLight : p.textPrimary)
+                                        .frame(width: 44, height: 44)
+                                        .background(p.cardFill)
+                                        .clipShape(Circle())
+                                        .overlay(Circle().strokeBorder(p.edge, lineWidth: 1))
+                                }
+
+                                Spacer()
+
+                                Button {
+                                    let rand = Int.random(in: 0..<max(1, page.tracks.count))
+                                    player.playList(
+                                        page.tracks,
+                                        startAt: rand,
+                                        source: PlaySource(title: displayCol.title, kind: displayCol.kind, id: displayCol.id),
+                                        shuffle: true
+                                    )
+                                    library.rememberCollection(displayCol)
+                                } label: {
+                                    Image(systemName: "shuffle")
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .foregroundColor(p.textPrimary)
+                                        .frame(width: 44, height: 44)
+                                        .background(p.cardFill)
+                                        .clipShape(Circle())
+                                        .overlay(Circle().strokeBorder(p.edge, lineWidth: 1))
+                                }
+
+                                Button {
+                                    player.playList(
+                                        page.tracks,
+                                        startAt: 0,
+                                        source: PlaySource(title: displayCol.title, kind: displayCol.kind, id: displayCol.id),
+                                        shuffle: false
+                                    )
+                                    library.rememberCollection(displayCol)
+                                } label: {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 22))
+                                        .foregroundColor(.white)
+                                        .frame(width: 56, height: 56)
+                                        .background(p.accent)
+                                        .clipShape(Circle())
+                                        .shadow(color: p.accent.opacity(0.45), radius: 14, y: 6)
+                                }
+                                .buttonStyle(PressScaleStyle())
+                            }
+                            .padding(.top, 8)
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, 14)
+                    }
 
-                        ForEach(Array(page.tracks.enumerated()), id: \.offset) { idx, track in
-                            TrackRowView(
-                                track: track,
-                                index: idx,
-                                showNumber: page.kind == .album
-                            ) {
-                                player.playList(
-                                    page.tracks,
-                                    startAt: idx,
-                                    source: PlaySource(title: displayCol.title, kind: displayCol.kind, id: displayCol.id)
-                                )
-                                library.rememberCollection(displayCol)
-                            }
+                    ForEach(Array(page.tracks.enumerated()), id: \.offset) { idx, track in
+                        TrackRowView(
+                            track: track,
+                            index: idx,
+                            showNumber: page.kind == .album
+                        ) {
+                            player.playList(
+                                page.tracks,
+                                startAt: idx,
+                                source: PlaySource(title: displayCol.title, kind: displayCol.kind, id: displayCol.id)
+                            )
+                            library.rememberCollection(displayCol)
                         }
                     }
-                    .padding(.bottom, 160)
                 }
+                .padding(.bottom, player.current != nil ? 142 : 84)
             }
-            .scrollIndicators(.hidden)
         }
+        .scrollIndicators(.hidden)
+        .background(ZSBackgroundView())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .task(id: item.id) { await load() }
@@ -525,6 +528,9 @@ struct LocalCollectionView: View {
     enum Mode {
         case liked
         case recents
+        case onRepeat
+        case momentMix
+        case forgotten
         case playlist(id: String)
         case zsMix(ZSMix)
     }
@@ -539,6 +545,8 @@ struct LocalCollectionView: View {
     @State private var showRenameAlert = false
     @State private var renameText = ""
     @State private var showDeleteConfirm = false
+    @State private var computedMixTracks: [Track]? = nil
+    @State private var mixLoading = false
 
     private var playlist: LocalPlaylist? {
         if case .playlist(let id) = mode {
@@ -551,6 +559,9 @@ struct LocalCollectionView: View {
         switch mode {
         case .liked: return "Titres likés"
         case .recents: return "Écoutés récemment"
+        case .onRepeat: return "En boucle"
+        case .momentMix: return DayMoment.current().titleFR
+        case .forgotten: return "Favoris oubliés"
         case .playlist: return playlist?.title ?? "Playlist"
         case .zsMix(let mix): return mix.title
         }
@@ -560,8 +571,11 @@ struct LocalCollectionView: View {
         switch mode {
         case .liked: return library.likes
         case .recents: return library.recents
+        case .onRepeat: return library.onRepeatTracks()
+        case .momentMix: return library.momentMixTracks()
+        case .forgotten: return library.forgottenTracks()
         case .playlist: return playlist?.tracks ?? []
-        case .zsMix(let mix): return mix.tracks
+        case .zsMix(let mix): return computedMixTracks ?? mix.tracks
         }
     }
 
@@ -569,6 +583,9 @@ struct LocalCollectionView: View {
         switch mode {
         case .liked: return PlaySource(title: "Titres likés", kind: .liked, id: "liked")
         case .recents: return PlaySource(title: "Écoutés récemment", kind: .recent, id: "recent")
+        case .onRepeat: return PlaySource(title: "En boucle", kind: .mix, id: "on-repeat")
+        case .momentMix: return PlaySource(title: DayMoment.current().titleFR, kind: .mix, id: "moment")
+        case .forgotten: return PlaySource(title: "Favoris oubliés", kind: .mix, id: "forgotten")
         case .playlist(let id): return PlaySource(title: title, kind: .local, id: id)
         case .zsMix(let mix): return PlaySource(title: mix.title, kind: .mix, id: mix.id)
         }
@@ -576,85 +593,116 @@ struct LocalCollectionView: View {
 
     var body: some View {
         let p = theme.palette
-        ZStack {
-            ZSBackgroundView()
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    VStack(spacing: 12) {
-                        coverArt(p)
-                            .frame(width: 210, height: 210)
-                            .shadow(color: .black.opacity(0.48), radius: 22, y: 12)
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                VStack(spacing: 12) {
+                    coverArt(p)
+                        .frame(width: 204, height: 204)
+                        .shadow(color: .black.opacity(0.48), radius: 22, y: 12)
 
-                        Text(title)
-                            .font(.system(size: 26, weight: .heavy))
-                            .foregroundColor(p.textPrimary)
-                            .multilineTextAlignment(.center)
+                    Text(title)
+                        .font(.system(size: 26, weight: .heavy))
+                        .foregroundColor(p.textPrimary)
+                        .multilineTextAlignment(.center)
 
-                        if !tracks.isEmpty {
-                            Text("\(pluralFR(tracks.count, "titre")) · \(formatTotalDuration(tracks))")
-                                .font(.system(size: 13))
-                                .foregroundColor(p.textMuted)
-                        }
+                    if case .zsMix(let mix) = mode {
+                        Text(mix.subtitle + " · Algorithme ZS")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundColor(p.accentLight)
+                    }
 
-                        if !tracks.isEmpty {
-                            HStack(spacing: 12) {
-                                Spacer()
-                                Button {
-                                    let idx = Int.random(in: 0..<tracks.count)
-                                    player.playList(tracks, startAt: idx, source: source, shuffle: true)
-                                } label: {
-                                    Image(systemName: "shuffle")
-                                        .font(.system(size: 18, weight: .semibold))
-                                        .foregroundColor(p.textPrimary)
-                                        .frame(width: 44, height: 44)
-                                        .background(p.cardFill)
-                                        .clipShape(Circle())
-                                }
+                    if !tracks.isEmpty {
+                        Text("\(pluralFR(tracks.count, "titre")) · \(formatTotalDuration(tracks))")
+                            .font(.system(size: 13))
+                            .foregroundColor(p.textMuted)
+                    }
 
-                                Button {
-                                    player.playList(tracks, startAt: 0, source: source, shuffle: false)
-                                } label: {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 22))
-                                        .foregroundColor(.white)
-                                        .frame(width: 56, height: 56)
-                                        .background(p.accent)
-                                        .clipShape(Circle())
-                                        .shadow(color: p.accent.opacity(0.45), radius: 14, y: 6)
-                                }
-                                .buttonStyle(PressScaleStyle())
+                    if !tracks.isEmpty {
+                        HStack(spacing: 12) {
+                            Spacer()
+                            Button {
+                                let idx = Int.random(in: 0..<tracks.count)
+                                player.playList(tracks, startAt: idx, source: source, shuffle: true)
+                            } label: {
+                                Image(systemName: "shuffle")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundColor(p.textPrimary)
+                                    .frame(width: 44, height: 44)
+                                    .background(p.cardFill)
+                                    .clipShape(Circle())
                             }
-                            .padding(.top, 6)
+
+                            Button {
+                                player.playList(tracks, startAt: 0, source: source, shuffle: false)
+                            } label: {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 22))
+                                    .foregroundColor(.white)
+                                    .frame(width: 56, height: 56)
+                                    .background(p.accent)
+                                    .clipShape(Circle())
+                                    .shadow(color: p.accent.opacity(0.45), radius: 14, y: 6)
+                            }
+                            .buttonStyle(PressScaleStyle())
+                        }
+                        .padding(.top, 6)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 16)
+
+                if mixLoading && tracks.count <= 1 {
+                    VStack(spacing: 10) {
+                        ForEach(0..<6, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(p.cardFill)
+                                .frame(height: 54)
+                                .padding(.horizontal, 16)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 16)
-
-                    if tracks.isEmpty {
-                        Text(emptyText)
-                            .font(.system(size: 14.5))
-                            .foregroundColor(p.textMuted)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                            .padding(.top, 28)
-                    } else {
-                        let plId: String? = {
-                            if case .playlist(let id) = mode { return id }
-                            return nil
-                        }()
-                        ForEach(Array(tracks.enumerated()), id: \.offset) { idx, track in
-                            TrackRowView(track: track, index: idx, playlistId: plId) {
-                                player.playList(tracks, startAt: idx, source: source)
-                            }
+                    .padding(.top, 8)
+                } else if tracks.isEmpty {
+                    Text(emptyText)
+                        .font(.system(size: 14.5))
+                        .foregroundColor(p.textMuted)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                        .padding(.top, 28)
+                } else {
+                    let plId: String? = {
+                        if case .playlist(let id) = mode { return id }
+                        return nil
+                    }()
+                    ForEach(Array(tracks.enumerated()), id: \.offset) { idx, track in
+                        TrackRowView(track: track, index: idx, playlistId: plId) {
+                            player.playList(tracks, startAt: idx, source: source)
                         }
                     }
                 }
-                .padding(.bottom, 160)
             }
-            .scrollIndicators(.hidden)
+            .padding(.bottom, player.current != nil ? 142 : 84)
         }
+        .scrollIndicators(.hidden)
+        .background(ZSBackgroundView())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .task {
+            if case .zsMix(let mix) = mode, computedMixTracks == nil {
+                mixLoading = true
+                let generated = await YouTube.buildMix(
+                    seed: mix.seed,
+                    profile: library.listenerProfile(),
+                    liked: library.likes,
+                    recent: library.recents,
+                    mode: library.algoMode,
+                    limit: 35
+                )
+                let combined = [mix.seed] + generated.filter { $0.id != mix.seed.id }
+                computedMixTracks = combined
+                mixLoading = false
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if case .playlist(let id) = mode, let pl = playlist {
@@ -700,6 +748,9 @@ struct LocalCollectionView: View {
         switch mode {
         case .liked: return "Appuie sur le cœur dans le lecteur pour garder tes titres favoris ici."
         case .recents: return "Rien écouté pour l'instant."
+        case .onRepeat: return "Écoute un titre au moins 3 fois pour le voir apparaître ici."
+        case .momentMix: return "Ton historique à cette heure de la journée apparaîtra ici."
+        case .forgotten: return "Tes anciens coups de cœur mis de côté reviendront ici."
         case .playlist: return "Ajoute des titres avec ⋯ puis « Ajouter à une playlist »."
         case .zsMix: return "Écoute quelques titres pour générer ton mix personnalisé."
         }
@@ -716,14 +767,30 @@ struct LocalCollectionView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(LinearGradient(colors: [Color(red: 0.10, green: 0.15, blue: 0.28), p.surface], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(Image(systemName: "clock.fill").font(.system(size: 60)).foregroundColor(p.accentLight))
+        case .onRepeat:
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LinearGradient(colors: [p.accent, Color(red: 0.09, green: 0.20, blue: 0.56)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(Image(systemName: "repeat").font(.system(size: 60, weight: .bold)).foregroundColor(.white))
+        case .momentMix:
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LinearGradient(colors: [Color(red: 0.28, green: 0.45, blue: 1.0), p.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(Image(systemName: "sparkles").font(.system(size: 60)).foregroundColor(.white))
+        case .forgotten:
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LinearGradient(colors: [p.violet.opacity(0.85), Color(red: 0.08, green: 0.12, blue: 0.25)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(Image(systemName: "clock.arrow.circlepath").font(.system(size: 60)).foregroundColor(.white))
         case .zsMix(let mix):
             ZStack(alignment: .bottomLeading) {
                 CachedAsyncImage(urlString: sizedThumb(mix.thumbnail, px: 544), cornerRadius: 14)
-                LinearGradient(colors: [.clear, Color(hex: mix.accentHex).opacity(0.88)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.clear, Color(hex: mix.accentHex).opacity(0.92)], startPoint: .top, endPoint: .bottom)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading) {
+                    ZLogoGlyph()
+                        .stroke(.white, style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 22, height: 22)
+                    Spacer()
                     Text(mix.title).font(.system(size: 24, weight: .heavy)).foregroundColor(.white)
-                    Text(mix.subtitle).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
+                    Text(mix.subtitle).font(.system(size: 13)).foregroundColor(.white.opacity(0.88))
                 }
                 .padding(16)
             }
@@ -768,138 +835,140 @@ struct ArtistDetailView: View {
 
     var body: some View {
         let p = theme.palette
-        ZStack {
-            ZSBackgroundView()
-            ScrollView {
-                if isLoading {
-                    VStack(spacing: 16) {
-                        Rectangle().fill(p.cardFill).frame(height: 300)
-                        ForEach(0..<5, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 10).fill(p.cardFill).frame(height: 54).padding(.horizontal, 16)
-                        }
+        ScrollView {
+            if isLoading {
+                VStack(spacing: 16) {
+                    Rectangle().fill(p.cardFill).frame(height: 300)
+                    ForEach(0..<5, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 10).fill(p.cardFill).frame(height: 54).padding(.horizontal, 16)
                     }
-                } else if let error {
-                    VStack(spacing: 14) {
-                        Text(error).foregroundColor(p.textMuted)
-                        Button("Réessayer") { Task { await load() } }
-                            .padding(.horizontal, 20).padding(.vertical, 10)
-                            .background(p.accent).foregroundColor(.white).clipShape(Capsule())
-                    }.padding(.top, 90)
-                } else if let artist {
-                    let col = CollectionItem(id: artist.id, kind: .artist, title: artist.name, thumbnail: artist.thumbnail)
-                    LazyVStack(alignment: .leading, spacing: 20) {
-                        ZStack(alignment: .bottomLeading) {
-                            CachedAsyncImage(urlString: artist.thumbnail, cornerRadius: 0)
-                                .frame(height: 330)
-                                .clipped()
-                            LinearGradient(
-                                colors: [.clear, p.bg.opacity(0.65), p.bg],
-                                startPoint: .center,
-                                endPoint: .bottom
-                            )
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(artist.name)
-                                    .font(.system(size: 36, weight: .black))
-                                    .foregroundColor(.white)
-                                    .shadow(color: .black.opacity(0.45), radius: 12)
-                                if !artist.subtitle.isEmpty {
-                                    Text(artist.subtitle)
-                                        .font(.system(size: 13.5, weight: .medium))
-                                        .foregroundColor(p.textSecondary)
-                                }
+                }
+            } else if let error {
+                VStack(spacing: 14) {
+                    Text(error).foregroundColor(p.textMuted)
+                    Button("Réessayer") { Task { await load() } }
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(p.accent).foregroundColor(.white).clipShape(Capsule())
+                }
+                .padding(.top, 90)
+                .frame(maxWidth: .infinity)
+            } else if let artist {
+                let col = CollectionItem(id: artist.id, kind: .artist, title: artist.name, thumbnail: artist.thumbnail)
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ZStack(alignment: .bottomLeading) {
+                        CachedAsyncImage(urlString: artist.thumbnail, cornerRadius: 0)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 310)
+                            .clipped()
+                        LinearGradient(
+                            colors: [.clear, p.bg.opacity(0.65), p.bg],
+                            startPoint: .center,
+                            endPoint: .bottom
+                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(artist.name)
+                                .font(.system(size: 34, weight: .black))
+                                .foregroundColor(.white)
+                                .lineLimit(2)
+                                .shadow(color: .black.opacity(0.45), radius: 12)
+                            if !artist.subtitle.isEmpty {
+                                Text(artist.subtitle)
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(p.textSecondary)
                             }
-                            .padding(16)
+                        }
+                        .padding(16)
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            let saved = library.toggleSave(col)
+                            player.showToast(saved ? "Artiste suivi" : "Artiste retiré")
+                        } label: {
+                            Text(library.isSaved(artist.id) ? "Suivi" : "Suivre")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(library.isSaved(artist.id) ? p.accentLight : p.textPrimary)
+                                .padding(.horizontal, 18)
+                                .frame(height: 36)
+                                .background(p.cardFill)
+                                .clipShape(Capsule())
+                                .overlay(Capsule().strokeBorder(library.isSaved(artist.id) ? p.accentLight : p.edge, lineWidth: 1))
                         }
 
-                        HStack(spacing: 10) {
+                        if let rVid = artist.radioVideoId, let rList = artist.radioPlaylistId {
                             Button {
-                                let saved = library.toggleSave(col)
-                                player.showToast(saved ? "Artiste suivi" : "Artiste retiré")
+                                let seed = Track(id: rVid, title: artist.name, artist: artist.name, artistId: artist.id)
+                                Task { await player.startRadio(for: seed, playlistId: rList, title: "Radio \(artist.name)") }
                             } label: {
-                                Text(library.isSaved(artist.id) ? "Suivi" : "Suivre")
+                                Label("Radio", systemImage: "dot.radiowaves.left.and.right")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(library.isSaved(artist.id) ? p.accentLight : p.textPrimary)
-                                    .padding(.horizontal, 18)
+                                    .foregroundColor(p.textPrimary)
+                                    .padding(.horizontal, 16)
                                     .frame(height: 36)
                                     .background(p.cardFill)
                                     .clipShape(Capsule())
-                                    .overlay(Capsule().strokeBorder(library.isSaved(artist.id) ? p.accentLight : p.edge, lineWidth: 1))
+                                    .overlay(Capsule().strokeBorder(p.edge, lineWidth: 1))
                             }
+                        }
 
-                            if let rVid = artist.radioVideoId, let rList = artist.radioPlaylistId {
-                                Button {
-                                    let seed = Track(id: rVid, title: artist.name, artist: artist.name, artistId: artist.id)
-                                    Task { await player.startRadio(for: seed, playlistId: rList, title: "Radio \(artist.name)") }
-                                } label: {
-                                    Label("Radio", systemImage: "dot.radiowaves.left.and.right")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundColor(p.textPrimary)
-                                        .padding(.horizontal, 16)
-                                        .frame(height: 36)
-                                        .background(p.cardFill)
-                                        .clipShape(Capsule())
-                                        .overlay(Capsule().strokeBorder(p.edge, lineWidth: 1))
-                                }
+                        Spacer()
+
+                        if !artist.topSongs.isEmpty {
+                            Button {
+                                player.playList(
+                                    artist.topSongs,
+                                    startAt: 0,
+                                    source: PlaySource(title: artist.name, kind: .artist, id: artist.id)
+                                )
+                                library.rememberCollection(col)
+                            } label: {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundColor(.white)
+                                    .frame(width: 52, height: 52)
+                                    .background(p.accent)
+                                    .clipShape(Circle())
+                                    .shadow(color: p.accent.opacity(0.45), radius: 12, y: 5)
                             }
+                            .buttonStyle(PressScaleStyle())
+                        }
+                    }
+                    .padding(.horizontal, 16)
 
-                            Spacer()
-
-                            if !artist.topSongs.isEmpty {
-                                Button {
+                    if !artist.topSongs.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Populaires")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundColor(p.textPrimary)
+                                .padding(.horizontal, 16)
+                            ForEach(Array(artist.topSongs.enumerated()), id: \.offset) { idx, track in
+                                TrackRowView(track: track, index: idx) {
                                     player.playList(
                                         artist.topSongs,
-                                        startAt: 0,
+                                        startAt: idx,
                                         source: PlaySource(title: artist.name, kind: .artist, id: artist.id)
                                     )
                                     library.rememberCollection(col)
-                                } label: {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundColor(.white)
-                                        .frame(width: 52, height: 52)
-                                        .background(p.accent)
-                                        .clipShape(Circle())
-                                        .shadow(color: p.accent.opacity(0.45), radius: 12, y: 5)
-                                }
-                                .buttonStyle(PressScaleStyle())
-                            }
-                        }
-                        .padding(.horizontal, 16)
-
-                        if !artist.topSongs.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Populaires")
-                                    .font(.system(size: 20, weight: .bold))
-                                    .foregroundColor(p.textPrimary)
-                                    .padding(.horizontal, 16)
-                                ForEach(Array(artist.topSongs.enumerated()), id: \.offset) { idx, track in
-                                    TrackRowView(track: track, index: idx) {
-                                        player.playList(
-                                            artist.topSongs,
-                                            startAt: idx,
-                                            source: PlaySource(title: artist.name, kind: .artist, id: artist.id)
-                                        )
-                                        library.rememberCollection(col)
-                                    }
                                 }
                             }
-                        }
-
-                        ForEach(artist.shelves) { shelf in
-                            ShelfView(
-                                shelf: shelf,
-                                onOpenCollection: { nav.push(.collection($0)) },
-                                onPlayTrack: { idx in
-                                    player.playList(shelf.tracks, startAt: idx, source: PlaySource(title: shelf.title, kind: .shelf))
-                                }
-                            )
                         }
                     }
-                    .padding(.bottom, 160)
+
+                    ForEach(artist.shelves) { shelf in
+                        ShelfView(
+                            shelf: shelf,
+                            onOpenCollection: { nav.push(.collection($0)) },
+                            onPlayTrack: { idx in
+                                player.playList(shelf.tracks, startAt: idx, source: PlaySource(title: shelf.title, kind: .shelf))
+                            }
+                        )
+                    }
                 }
+                .padding(.bottom, player.current != nil ? 142 : 84)
             }
-            .scrollIndicators(.hidden)
         }
+        .scrollIndicators(.hidden)
+        .background(ZSBackgroundView())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -933,49 +1002,47 @@ struct MoodDetailView: View {
 
     var body: some View {
         let p = theme.palette
-        ZStack {
-            ZSBackgroundView()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
-                    ZStack(alignment: .bottomLeading) {
-                        LinearGradient(
-                            colors: [Color(hex: mood.colorHex).opacity(0.6), .clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 110)
-                        Text(mood.title)
-                            .font(.system(size: 32, weight: .black))
-                            .foregroundColor(p.textPrimary)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
-                    }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 24) {
+                ZStack(alignment: .bottomLeading) {
+                    LinearGradient(
+                        colors: [Color(hex: mood.colorHex).opacity(0.6), .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 110)
+                    Text(mood.title)
+                        .font(.system(size: 32, weight: .black))
+                        .foregroundColor(p.textPrimary)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                }
 
-                    if isLoading {
-                        ForEach(0..<3, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(p.cardFill)
-                                .frame(height: 170)
-                                .padding(.horizontal, 16)
-                        }
-                    } else if let error {
-                        Text(error).foregroundColor(p.textMuted).padding(.horizontal, 16)
-                    } else {
-                        ForEach(shelves) { shelf in
-                            ShelfView(
-                                shelf: shelf,
-                                onOpenCollection: { nav.push(.collection($0)) },
-                                onPlayTrack: { idx in
-                                    player.playList(shelf.tracks, startAt: idx, source: PlaySource(title: shelf.title, kind: .shelf))
-                                }
-                            )
-                        }
+                if isLoading {
+                    ForEach(0..<3, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(p.cardFill)
+                            .frame(height: 170)
+                            .padding(.horizontal, 16)
+                    }
+                } else if let error {
+                    Text(error).foregroundColor(p.textMuted).padding(.horizontal, 16)
+                } else {
+                    ForEach(shelves) { shelf in
+                        ShelfView(
+                            shelf: shelf,
+                            onOpenCollection: { nav.push(.collection($0)) },
+                            onPlayTrack: { idx in
+                                player.playList(shelf.tracks, startAt: idx, source: PlaySource(title: shelf.title, kind: .shelf))
+                            }
+                        )
                     }
                 }
-                .padding(.bottom, 160)
             }
-            .scrollIndicators(.hidden)
+            .padding(.bottom, player.current != nil ? 142 : 84)
         }
+        .scrollIndicators(.hidden)
+        .background(ZSBackgroundView())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .task(id: mood.params) { await load() }
@@ -1195,114 +1262,146 @@ struct ZSWrappedSheet: View {
     @EnvironmentObject private var player: PlayerEngine
     @Environment(\.dismiss) private var dismiss
 
+    @State private var selectedDays: Int? = 30
+
     var body: some View {
         let p = theme.palette
-        let mins = library.totalListeningSeconds / 60
-        let totalPlays = library.playCounts.values.reduce(0, +)
-        let topSongs = library.topTracks(limit: 5)
-        let topArtists = library.topArtists(limit: 5)
+        let summary = library.wrappedSummary(days: selectedDays)
 
-        ZStack {
-            ZSBackgroundView()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack {
-                        ZsoundLogoMark(size: 36)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("ZS Wrapped")
-                                .font(.system(size: 24, weight: .black))
-                                .foregroundColor(p.textPrimary)
-                            Text("Ton activité sur cet iPhone")
-                                .font(.system(size: 13))
-                                .foregroundColor(p.textMuted)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    ZsoundLogoMark(size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ZS Wrapped")
+                            .font(.system(size: 24, weight: .black))
+                            .foregroundColor(p.textPrimary)
+                        Text("Statistiques d'écoute locales")
+                            .font(.system(size: 13))
+                            .foregroundColor(p.textMuted)
+                    }
+                    Spacer()
+                }
+                .padding(.top, 12)
+
+                HStack(spacing: 8) {
+                    periodChip("7 jours", days: 7, p: p)
+                    periodChip("30 jours", days: 30, p: p)
+                    periodChip("Tout", days: nil, p: p)
+                }
+
+                HStack(spacing: 10) {
+                    statCard(value: "\(summary.minutes)", label: "minutes", p: p)
+                    statCard(value: "\(summary.plays)", label: "écoutes", p: p)
+                    statCard(value: "\(summary.distinctArtists)", label: "artistes", p: p)
+                }
+
+                if let hour = summary.topHour {
+                    HStack(spacing: 10) {
+                        Image(systemName: "clock.fill").foregroundColor(p.accentLight)
+                        Text("Heure préférée : \(hour) h – \((hour + 1) % 24) h")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(p.textSecondary)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(p.cardFill)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                if !summary.artists.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Top artistes")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(p.textPrimary)
+                        ForEach(Array(summary.artists.prefix(5).enumerated()), id: \.offset) { i, entry in
+                            HStack {
+                                Text("#\(i + 1)")
+                                    .font(.system(size: 15, weight: .heavy).monospacedDigit())
+                                    .foregroundColor(p.accentLight)
+                                    .frame(width: 30, alignment: .leading)
+                                Text(entry.name)
+                                    .font(.system(size: 15.5, weight: .semibold))
+                                    .foregroundColor(p.textPrimary)
+                                Spacer()
+                                Text(entry.minutes > 0 ? "\(entry.minutes) min · \(entry.plays)×" : "\(entry.plays) écoutes")
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(p.textMuted)
+                            }
+                            .padding(12)
+                            .background(p.cardFill)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                        Spacer()
                     }
-                    .padding(.top, 12)
+                }
 
-                    HStack(spacing: 12) {
-                        statCard(value: "\(mins)", label: "minutes d'écoute", p: p)
-                        statCard(value: "\(totalPlays)", label: "écoutes lancées", p: p)
-                        statCard(value: "\(library.likes.count)", label: "titres likés", p: p)
-                    }
-
-                    if !topArtists.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Top artistes")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundColor(p.textPrimary)
-                            ForEach(Array(topArtists.enumerated()), id: \.offset) { i, entry in
-                                HStack {
+                if !summary.tracks.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Titres les plus écoutés")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(p.textPrimary)
+                        ForEach(Array(summary.tracks.prefix(8).enumerated()), id: \.offset) { i, entry in
+                            Button {
+                                player.playList([entry.track], startAt: 0, source: PlaySource(title: "ZS Wrapped", kind: .shelf))
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 12) {
                                     Text("#\(i + 1)")
-                                        .font(.system(size: 15, weight: .heavy).monospacedDigit())
+                                        .font(.system(size: 14, weight: .heavy).monospacedDigit())
                                         .foregroundColor(p.accentLight)
-                                        .frame(width: 30, alignment: .leading)
-                                    Text(entry.name)
-                                        .font(.system(size: 15.5, weight: .semibold))
-                                        .foregroundColor(p.textPrimary)
+                                        .frame(width: 26, alignment: .leading)
+                                    CachedAsyncImage(urlString: sizedThumb(entry.track.thumbnail, px: 120), cornerRadius: 6)
+                                        .frame(width: 42, height: 42)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(entry.track.title)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(p.textPrimary)
+                                            .lineLimit(1)
+                                        Text(entry.track.artist)
+                                            .font(.system(size: 12.5))
+                                            .foregroundColor(p.textMuted)
+                                            .lineLimit(1)
+                                    }
                                     Spacer()
-                                    Text("\(entry.plays) écoutes")
-                                        .font(.system(size: 12.5))
-                                        .foregroundColor(p.textMuted)
+                                    Text("\(entry.plays)×")
+                                        .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                                        .foregroundColor(p.accentLight)
                                 }
-                                .padding(12)
+                                .padding(10)
                                 .background(p.cardFill)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                         }
                     }
-
-                    if !topSongs.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Titres les plus écoutés")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundColor(p.textPrimary)
-                            ForEach(Array(topSongs.enumerated()), id: \.offset) { i, entry in
-                                Button {
-                                    player.playList([entry.track], startAt: 0, source: PlaySource(title: "ZS Wrapped", kind: .shelf))
-                                    dismiss()
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Text("#\(i + 1)")
-                                            .font(.system(size: 14, weight: .heavy).monospacedDigit())
-                                            .foregroundColor(p.accentLight)
-                                            .frame(width: 26, alignment: .leading)
-                                        CachedAsyncImage(urlString: sizedThumb(entry.track.thumbnail, px: 120), cornerRadius: 6)
-                                            .frame(width: 42, height: 42)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(entry.track.title)
-                                                .font(.system(size: 15, weight: .semibold))
-                                                .foregroundColor(p.textPrimary)
-                                                .lineLimit(1)
-                                            Text(entry.track.artist)
-                                                .font(.system(size: 12.5))
-                                                .foregroundColor(p.textMuted)
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                        Text("\(entry.plays)×")
-                                            .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
-                                            .foregroundColor(p.accentLight)
-                                    }
-                                    .padding(10)
-                                    .background(p.cardFill)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                }
-                            }
-                        }
-                    } else {
-                        Text("Écoute quelques morceaux pour voir apparaître tes statistiques ZS Wrapped.")
-                            .font(.system(size: 14))
-                            .foregroundColor(p.textMuted)
-                            .padding(.top, 12)
-                    }
+                } else {
+                    Text("Écoute quelques morceaux pour voir apparaître tes statistiques ZS Wrapped.")
+                        .font(.system(size: 14))
+                        .foregroundColor(p.textMuted)
+                        .padding(.top, 12)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 32)
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 32)
         }
+        .background(ZSBackgroundView())
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func periodChip(_ label: String, days: Int?, p: ZSPalette) -> some View {
+        let on = selectedDays == days
+        return Button {
+            Haptics.selection()
+            selectedDays = days
+        } label: {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(on ? .white : p.textSecondary)
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(on ? p.accent : p.cardFill)
+                .clipShape(Capsule())
+        }
     }
 
     private func statCard(value: String, label: String, p: ZSPalette) -> some View {

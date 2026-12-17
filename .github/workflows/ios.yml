@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
 
       - name: Check parsers & audio logic
-        run: swiftc ios/Models.swift ios/YouTube.swift ios/Lyrics.swift ios/check/main.swift -o parser-check && ./parser-check
+        run: swiftc ios/Models.swift ios/ZSAlgorithm.swift ios/YouTube.swift ios/Lyrics.swift ios/check/main.swift -o parser-check && ./parser-check
 
       - name: Build the app
         id: build

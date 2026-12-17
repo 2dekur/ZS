@@ -1,4 +1,4 @@
-// Zsound iOS: persistent user library (likes, playlists, recents, saved artists/albums, ZS Mix & Wrapped stats) + audio preferences.
+// Zsound iOS: persistent user library, play log, skip profile, home cache, smart playlists & ZS algorithm settings.
 import Foundation
 
 private struct LibraryPayload: Codable {
@@ -12,6 +12,32 @@ private struct LibraryPayload: Codable {
     var artistPlayCounts: [String: Int] = [:]
     var totalListeningSeconds: Int = 0
     var moodCovers: [String: String] = [:]
+    var playLog: [PlayRecord] = []
+    var skippedTracks: [String: Int] = [:]
+    var skippedArtists: [String: Int] = [:]
+    var cachedHomeShelves: [Shelf] = []
+    var cachedHomeAt: Date? = nil
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        likes = try c.decodeIfPresent([Track].self, forKey: .likes) ?? []
+        recents = try c.decodeIfPresent([Track].self, forKey: .recents) ?? []
+        recentCols = try c.decodeIfPresent([CollectionItem].self, forKey: .recentCols) ?? []
+        playlists = try c.decodeIfPresent([LocalPlaylist].self, forKey: .playlists) ?? []
+        saved = try c.decodeIfPresent([CollectionItem].self, forKey: .saved) ?? []
+        searches = try c.decodeIfPresent([String].self, forKey: .searches) ?? []
+        playCounts = try c.decodeIfPresent([String: Int].self, forKey: .playCounts) ?? [:]
+        artistPlayCounts = try c.decodeIfPresent([String: Int].self, forKey: .artistPlayCounts) ?? [:]
+        totalListeningSeconds = try c.decodeIfPresent(Int.self, forKey: .totalListeningSeconds) ?? 0
+        moodCovers = try c.decodeIfPresent([String: String].self, forKey: .moodCovers) ?? [:]
+        playLog = try c.decodeIfPresent([PlayRecord].self, forKey: .playLog) ?? []
+        skippedTracks = try c.decodeIfPresent([String: Int].self, forKey: .skippedTracks) ?? [:]
+        skippedArtists = try c.decodeIfPresent([String: Int].self, forKey: .skippedArtists) ?? [:]
+        cachedHomeShelves = try c.decodeIfPresent([Shelf].self, forKey: .cachedHomeShelves) ?? []
+        cachedHomeAt = try c.decodeIfPresent(Date.self, forKey: .cachedHomeAt)
+    }
 }
 
 @MainActor
@@ -26,8 +52,13 @@ final class LibraryStore: ObservableObject {
     @Published var artistPlayCounts: [String: Int] = [:]
     @Published var totalListeningSeconds: Int = 0
     @Published var moodCovers: [String: String] = [:]
+    @Published var playLog: [PlayRecord] = []
+    @Published var skippedTracks: [String: Int] = [:]
+    @Published var skippedArtists: [String: Int] = [:]
+    @Published var cachedHomeShelves: [Shelf] = []
+    @Published var cachedHomeAt: Date?
 
-    // Spotify-grade audio & playback settings
+    // Audio, playback & ZS algorithm preferences
     @Published var wifiQuality: AudioQuality {
         didSet { UserDefaults.standard.set(wifiQuality.rawValue, forKey: "zs.wifiQuality") }
     }
@@ -43,9 +74,16 @@ final class LibraryStore: ObservableObject {
     @Published var preloadNext: Bool {
         didSet { UserDefaults.standard.set(preloadNext, forKey: "zs.preloadNext") }
     }
+    @Published var algoMode: AlgoMode {
+        didSet { UserDefaults.standard.set(algoMode.rawValue, forKey: "zs.algoMode") }
+    }
+    @Published var smartShuffle: Bool {
+        didSet { UserDefaults.standard.set(smartShuffle, forKey: "zs.smartShuffle") }
+    }
 
     private let fileURL: URL
     private var saveWorkItem: DispatchWorkItem?
+    private var daySeedCache: (day: Int, seeds: [Track])?
 
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -61,6 +99,9 @@ final class LibraryStore: ObservableObject {
         self.normalizeVolume = UserDefaults.standard.object(forKey: "zs.normalizeVolume") as? Bool ?? true
         self.autoplay = UserDefaults.standard.object(forKey: "zs.autoplay") as? Bool ?? true
         self.preloadNext = UserDefaults.standard.object(forKey: "zs.preloadNext") as? Bool ?? true
+        let algoRaw = UserDefaults.standard.string(forKey: "zs.algoMode") ?? AlgoMode.balanced.rawValue
+        self.algoMode = AlgoMode(rawValue: algoRaw) ?? .balanced
+        self.smartShuffle = UserDefaults.standard.object(forKey: "zs.smartShuffle") as? Bool ?? false
 
         loadFromDisk()
     }
@@ -81,22 +122,32 @@ final class LibraryStore: ObservableObject {
         artistPlayCounts = payload.artistPlayCounts
         totalListeningSeconds = payload.totalListeningSeconds
         moodCovers = payload.moodCovers
+        playLog = payload.playLog
+        skippedTracks = payload.skippedTracks
+        skippedArtists = payload.skippedArtists
+        cachedHomeShelves = payload.cachedHomeShelves
+        cachedHomeAt = payload.cachedHomeAt
     }
 
     private func scheduleSave() {
         saveWorkItem?.cancel()
-        let payload = LibraryPayload(
-            likes: likes,
-            recents: recents,
-            recentCols: recentCols,
-            playlists: playlists,
-            saved: saved,
-            searches: searches,
-            playCounts: playCounts,
-            artistPlayCounts: artistPlayCounts,
-            totalListeningSeconds: totalListeningSeconds,
-            moodCovers: moodCovers
-        )
+        var payload = LibraryPayload()
+        payload.likes = likes
+        payload.recents = recents
+        payload.recentCols = recentCols
+        payload.playlists = playlists
+        payload.saved = saved
+        payload.searches = searches
+        payload.playCounts = playCounts
+        payload.artistPlayCounts = artistPlayCounts
+        payload.totalListeningSeconds = totalListeningSeconds
+        payload.moodCovers = moodCovers
+        payload.playLog = playLog
+        payload.skippedTracks = skippedTracks
+        payload.skippedArtists = skippedArtists
+        payload.cachedHomeShelves = cachedHomeShelves
+        payload.cachedHomeAt = cachedHomeAt
+
         let url = fileURL
         let work = DispatchWorkItem {
             guard let data = try? JSONEncoder().encode(payload) else { return }
@@ -144,7 +195,7 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    // MARK: - History & Stats
+    // MARK: - History, Listening Log & Skip Learning
 
     func recordTrackPlay(_ track: Track) {
         recents.removeAll { $0.id == track.id }
@@ -158,12 +209,46 @@ final class LibraryStore: ObservableObject {
         scheduleSave()
     }
 
+    func recordListen(track: Track, seconds: Int) {
+        guard seconds >= 1 else { return }
+        playLog.append(PlayRecord(track: track, at: Date(), secs: seconds))
+        if playLog.count > 2000 {
+            playLog = Array(playLog.suffix(2000))
+        }
+        scheduleSave()
+    }
+
+    func recordSkip(track: Track) {
+        skippedTracks[track.id, default: 0] += 1
+        let artist = ZSAlgorithm.primaryArtist(track)
+        if !artist.isEmpty {
+            skippedArtists[artist, default: 0] += 1
+        }
+        scheduleSave()
+    }
+
+    func resetSkips() {
+        skippedTracks = [:]
+        skippedArtists = [:]
+        scheduleSave()
+    }
+
     func addListeningSeconds(_ seconds: Int) {
         guard seconds > 0 else { return }
         totalListeningSeconds += seconds
         if totalListeningSeconds % 15 == 0 {
             scheduleSave()
         }
+    }
+
+    func listenerProfile() -> ListenerProfile {
+        ListenerProfile(
+            likedArtists: Set(likes.map(ZSAlgorithm.primaryArtist)),
+            knownArtists: Set((likes + recents).map(ZSAlgorithm.primaryArtist)),
+            recentIds: Set(recents.prefix(30).map(\.id)),
+            skippedTracks: skippedTracks,
+            skippedArtists: skippedArtists
+        )
     }
 
     func rememberCollection(_ col: CollectionItem?) {
@@ -183,11 +268,6 @@ final class LibraryStore: ObservableObject {
         scheduleSave()
     }
 
-    func removeSearch(_ query: String) {
-        searches.removeAll { $0 == query }
-        scheduleSave()
-    }
-
     func clearSearches() {
         searches = []
         scheduleSave()
@@ -196,6 +276,7 @@ final class LibraryStore: ObservableObject {
     func clearHistory() {
         recents = []
         recentCols = []
+        playLog = []
         scheduleSave()
     }
 
@@ -203,6 +284,20 @@ final class LibraryStore: ObservableObject {
         guard !params.isEmpty, !url.isEmpty else { return }
         moodCovers[params] = url
         scheduleSave()
+    }
+
+    // MARK: - Home Disk Cache (Stale-While-Revalidate like PC)
+
+    func saveHomeCache(_ shelves: [Shelf]) {
+        guard !shelves.isEmpty else { return }
+        cachedHomeShelves = shelves
+        cachedHomeAt = Date()
+        scheduleSave()
+    }
+
+    func isHomeCacheFresh() -> Bool {
+        guard !cachedHomeShelves.isEmpty, let at = cachedHomeAt else { return false }
+        return Date().timeIntervalSince(at) < 20 * 60
     }
 
     // MARK: - Local Playlists
@@ -249,58 +344,68 @@ final class LibraryStore: ObservableObject {
         scheduleSave()
     }
 
-    // MARK: - ZS Mix & ZS Wrapped
+    // MARK: - ZS Mixes, Smart Playlists & ZS Wrapped
 
     func zsMixes() -> [ZSMix] {
-        var pool: [Track] = []
-        var seen = Set<String>()
-        for t in (likes + recents) where !seen.contains(t.id) {
-            seen.insert(t.id)
-            pool.append(t)
+        let day = ZSAlgorithm.localDay()
+        let seeds: [Track]
+        if let cached = daySeedCache, cached.day == day, !cached.seeds.isEmpty {
+            seeds = cached.seeds
+        } else {
+            let computed = ZSAlgorithm.zsMixSeeds(log: playLog, liked: likes, recent: recents, count: 6)
+            daySeedCache = (day, computed)
+            seeds = computed
         }
-        guard pool.count >= 2 else { return [] }
-
-        var byArtist: [String: [Track]] = [:]
-        for t in pool {
-            let main = t.artist.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? t.artist
-            byArtist[main, default: []].append(t)
+        let colors = ["2A5BF0", "1C3FB8", "4A63E0", "2D3F8F", "3B4FC9", "1F5FB0"]
+        return seeds.enumerated().map { idx, seed in
+            let mainArtist = seed.artist.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? seed.artist
+            return ZSMix(
+                id: "zs-mix-\(idx + 1)",
+                index: idx + 1,
+                title: "ZS Mix \(idx + 1)",
+                subtitle: "Avec \(mainArtist) et plus",
+                thumbnail: seed.thumbnail,
+                seed: seed,
+                tracks: [seed],
+                accentHex: colors[idx % colors.count]
+            )
         }
-        let sortedArtists = byArtist.sorted { $0.value.count > $1.value.count }.map { $0.key }
-        let colors = ["2A5BF0", "4B78FF", "5E4AE3", "1E40AF"]
-
-        var mixes: [ZSMix] = []
-        let chunkCount = min(4, max(1, (pool.count + 2) / 3))
-        for i in 0..<chunkCount {
-            let slice = pool.enumerated().compactMap { $0.offset % chunkCount == i ? $0.element : nil }
-            guard !slice.isEmpty else { continue }
-            let mainArtist = sortedArtists.indices.contains(i) ? sortedArtists[i] : slice[0].artist
-            let cover = slice.first(where: { !$0.thumbnail.isEmpty })?.thumbnail ?? ""
-            mixes.append(ZSMix(
-                id: "zs-mix-\(i + 1)",
-                index: i + 1,
-                title: "ZS Mix \(i + 1)",
-                subtitle: "\(mainArtist) et plus",
-                thumbnail: cover,
-                tracks: slice,
-                accentHex: colors[i % colors.count]
-            ))
-        }
-        return mixes
     }
 
-    func topTracks(limit: Int = 5) -> [(track: Track, plays: Int)] {
+    func onRepeatTracks() -> [Track] {
+        ZSAlgorithm.onRepeat(log: playLog, limit: 30)
+    }
+
+    func momentMixTracks() -> [Track] {
+        ZSAlgorithm.momentTracks(log: playLog, liked: likes, limit: 20)
+    }
+
+    func forgottenTracks() -> [Track] {
+        ZSAlgorithm.forgottenFavorites(log: playLog, liked: likes, limit: 30)
+    }
+
+    func wrappedSummary(days: Int? = nil) -> WrappedSummary {
+        let since = days.map { Date().addingTimeInterval(-Double($0) * 86_400) } ?? .distantPast
+        if !playLog.isEmpty {
+            return ZSAlgorithm.summarize(log: playLog, since: since)
+        }
+        // Fallback if user has plays from v0.0.2 before playLog existed
         let map = Dictionary((likes + recents).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return playCounts
+        let tracks = playCounts
             .sorted { $0.value > $1.value }
-            .compactMap { id, count in map[id].map { ($0, count) } }
-            .prefix(limit)
-            .map { $0 }
-    }
-
-    func topArtists(limit: Int = 5) -> [(name: String, plays: Int)] {
-        artistPlayCounts
+            .compactMap { id, count in map[id].map { WrappedTrackStat(track: $0, plays: count, minutes: 0) } }
+            .prefix(10)
+        let artists = artistPlayCounts
             .sorted { $0.value > $1.value }
-            .prefix(limit)
-            .map { ($0.key, $0.value) }
+            .prefix(10)
+            .map { WrappedArtistStat(name: $0.key, artistId: nil, thumbnail: "", minutes: 0, plays: $0.value) }
+        return WrappedSummary(
+            minutes: totalListeningSeconds / 60,
+            plays: playCounts.values.reduce(0, +),
+            distinctArtists: artistPlayCounts.count,
+            artists: Array(artists),
+            tracks: Array(tracks),
+            topHour: nil
+        )
     }
 }

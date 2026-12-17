@@ -32,180 +32,165 @@ struct LibraryView: View {
 
     var body: some View {
         let p = theme.palette
-        ZStack {
-            ZSBackgroundView()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("Bibliothèque")
-                            .font(.system(size: 31, weight: .heavy))
+        let repeatTracks = library.onRepeatTracks()
+        let momentTracks = library.momentMixTracks()
+        let forgottenTracks = library.forgottenTracks()
+
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Bibliothèque")
+                        .font(.system(size: 31, weight: .heavy))
+                        .foregroundColor(p.textPrimary)
+                    Spacer()
+                    Button {
+                        newPlaylistName = "Ma playlist n° \(library.playlists.count + 1)"
+                        showNewPlaylist = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 18, weight: .semibold))
                             .foregroundColor(p.textPrimary)
-                        Spacer()
-                        Button {
-                            newPlaylistName = "Ma playlist n° \(library.playlists.count + 1)"
-                            showNewPlaylist = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundColor(p.textPrimary)
-                                .frame(width: 40, height: 40)
-                                .background(p.cardFill)
-                                .clipShape(Circle())
-                                .overlay(Circle().strokeBorder(p.edge, lineWidth: 1))
+                            .frame(width: 40, height: 40)
+                            .background(p.cardFill)
+                            .clipShape(Circle())
+                            .overlay(Circle().strokeBorder(p.edge, lineWidth: 1))
+                    }
+                    .accessibilityLabel("Nouvelle playlist")
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(LibraryFilter.allCases) { f in
+                            Button {
+                                Haptics.selection()
+                                filter = f
+                            } label: {
+                                Text(f.rawValue)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundColor(filter == f ? .white : p.textSecondary)
+                                    .padding(.horizontal, 15)
+                                    .frame(height: 34)
+                                    .background(filter == f ? p.accent : p.cardFill)
+                                    .clipShape(Capsule())
+                            }
                         }
-                        .accessibilityLabel("Nouvelle playlist")
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 10)
+                }
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(LibraryFilter.allCases) { f in
-                                Button {
-                                    Haptics.selection()
-                                    filter = f
-                                } label: {
-                                    Text(f.rawValue)
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundColor(filter == f ? .white : p.textSecondary)
-                                        .padding(.horizontal, 15)
-                                        .frame(height: 34)
-                                        .background(filter == f ? p.accent : p.cardFill)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-
-                    VStack(spacing: 2) {
-                        if filter == .all || filter == .playlists {
-                            Button {
-                                nav.push(.liked)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(LinearGradient(colors: [p.accent, p.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        .frame(width: 52, height: 52)
-                                        .overlay(Image(systemName: "heart.fill").font(.system(size: 20)).foregroundColor(.white))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Titres likés")
-                                            .font(.system(size: 16, weight: .semibold))
-                                            .foregroundColor(p.textPrimary)
-                                        Text("Playlist · \(pluralFR(library.likes.count, "titre"))")
-                                            .font(.system(size: 13))
-                                            .foregroundColor(p.textMuted)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 7)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressScaleStyle(scale: 0.985))
-                        }
-
-                        if filter == .all {
-                            Button {
-                                nav.push(.recents)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(LinearGradient(colors: [Color(red: 0.11, green: 0.16, blue: 0.30), p.surface], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        .frame(width: 52, height: 52)
-                                        .overlay(Image(systemName: "clock.fill").font(.system(size: 20)).foregroundColor(p.accentLight))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Écoutés récemment")
-                                            .font(.system(size: 16, weight: .semibold))
-                                            .foregroundColor(p.textPrimary)
-                                        Text(pluralFR(library.recents.count, "titre"))
-                                            .font(.system(size: 13))
-                                            .foregroundColor(p.textMuted)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 7)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressScaleStyle(scale: 0.985))
-
-                            Button {
-                                nav.activeSheet = .wrapped
-                            } label: {
-                                HStack(spacing: 12) {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(LinearGradient(colors: [p.accent.opacity(0.45), p.violet.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        .frame(width: 52, height: 52)
-                                        .overlay(Image(systemName: "chart.bar.fill").font(.system(size: 20)).foregroundColor(.white))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("ZS Wrapped")
-                                            .font(.system(size: 16, weight: .semibold))
-                                            .foregroundColor(p.textPrimary)
-                                        Text("Tes statistiques et tops d'écoute")
-                                            .font(.system(size: 13))
-                                            .foregroundColor(p.textMuted)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 7)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressScaleStyle(scale: 0.985))
-                        }
-
-                        if filter == .all || filter == .playlists {
-                            ForEach(library.playlists) { pl in
-                                Button {
-                                    nav.push(.localPlaylist(id: pl.id))
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        playlistThumb(pl, p: p)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(pl.title)
-                                                .font(.system(size: 16, weight: .semibold))
-                                                .foregroundColor(p.textPrimary)
-                                                .lineLimit(1)
-                                            Text("Ta playlist · \(pluralFR(pl.tracks.count, "titre"))")
-                                                .font(.system(size: 13))
-                                                .foregroundColor(p.textMuted)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
-                                    }
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 7)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PressScaleStyle(scale: 0.985))
-                            }
-                        }
-
-                        ForEach(filteredSaved) { col in
-                            Button {
-                                if col.kind == .artist { nav.push(.artist(id: col.id, name: col.title)) }
-                                else { nav.push(.collection(col)) }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    CachedAsyncImage(
-                                        urlString: sizedThumb(col.thumbnail, px: 140),
-                                        cornerRadius: 8,
-                                        isCircle: col.kind == .artist
-                                    )
+                VStack(spacing: 2) {
+                    if filter == .all || filter == .playlists {
+                        Button {
+                            nav.push(.liked)
+                        } label: {
+                            HStack(spacing: 12) {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(LinearGradient(colors: [p.accent, p.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
                                     .frame(width: 52, height: 52)
+                                    .overlay(Image(systemName: "heart.fill").font(.system(size: 20)).foregroundColor(.white))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Titres likés")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundColor(p.textPrimary)
+                                    Text("Playlist · \(pluralFR(library.likes.count, "titre"))")
+                                        .font(.system(size: 13))
+                                        .foregroundColor(p.textMuted)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScaleStyle(scale: 0.985))
+                    }
+
+                    if filter == .all {
+                        Button {
+                            nav.push(.recents)
+                        } label: {
+                            HStack(spacing: 12) {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(LinearGradient(colors: [Color(red: 0.11, green: 0.16, blue: 0.30), p.surface], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .frame(width: 52, height: 52)
+                                    .overlay(Image(systemName: "clock.fill").font(.system(size: 20)).foregroundColor(p.accentLight))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Écoutés récemment")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundColor(p.textPrimary)
+                                    Text(pluralFR(library.recents.count, "titre"))
+                                        .font(.system(size: 13))
+                                        .foregroundColor(p.textMuted)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScaleStyle(scale: 0.985))
+
+                        Button {
+                            nav.activeSheet = .wrapped
+                        } label: {
+                            HStack(spacing: 12) {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(LinearGradient(colors: [p.accent.opacity(0.45), p.violet.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .frame(width: 52, height: 52)
+                                    .overlay(Image(systemName: "chart.bar.fill").font(.system(size: 20)).foregroundColor(.white))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("ZS Wrapped")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundColor(p.textPrimary)
+                                    Text("Tes statistiques et tops d'écoute")
+                                        .font(.system(size: 13))
+                                        .foregroundColor(p.textMuted)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScaleStyle(scale: 0.985))
+                    }
+
+                    if filter == .all || filter == .playlists {
+                        if !repeatTracks.isEmpty {
+                            smartRow(title: "En boucle", sub: "Tes titres du moment · \(pluralFR(repeatTracks.count, "titre"))", icon: "repeat", colors: [p.accent, Color(red: 0.09, green: 0.20, blue: 0.56)]) {
+                                nav.push(.onRepeat)
+                            }
+                        }
+                        if !momentTracks.isEmpty {
+                            smartRow(title: DayMoment.current().titleFR, sub: "Adapté à cette heure · \(pluralFR(momentTracks.count, "titre"))", icon: "sparkles", colors: [Color(red: 0.28, green: 0.45, blue: 1.0), p.violet]) {
+                                nav.push(.momentMix)
+                            }
+                        }
+                        if !forgottenTracks.isEmpty {
+                            smartRow(title: "Favoris oubliés", sub: "À redécouvrir · \(pluralFR(forgottenTracks.count, "titre"))", icon: "clock.arrow.circlepath", colors: [p.violet.opacity(0.85), Color(red: 0.08, green: 0.12, blue: 0.25)]) {
+                                nav.push(.forgotten)
+                            }
+                        }
+
+                        ForEach(library.playlists) { pl in
+                            Button {
+                                nav.push(.localPlaylist(id: pl.id))
+                            } label: {
+                                HStack(spacing: 12) {
+                                    playlistThumb(pl, p: p)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(col.title)
+                                        Text(pl.title)
                                             .font(.system(size: 16, weight: .semibold))
                                             .foregroundColor(p.textPrimary)
                                             .lineLimit(1)
-                                        Text(col.displaySubtitle)
+                                        Text("Ta playlist · \(pluralFR(pl.tracks.count, "titre"))")
                                             .font(.system(size: 13))
                                             .foregroundColor(p.textMuted)
-                                            .lineLimit(1)
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
@@ -218,21 +203,54 @@ struct LibraryView: View {
                         }
                     }
 
-                    if library.playlists.isEmpty && library.saved.isEmpty {
-                        Text("Crée une playlist avec + ou suis des artistes et albums pour les retrouver ici.")
-                            .font(.system(size: 14))
-                            .foregroundColor(p.textMuted)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 32)
-                            .padding(.top, 24)
+                    ForEach(filteredSaved) { col in
+                        Button {
+                            if col.kind == .artist { nav.push(.artist(id: col.id, name: col.title)) }
+                            else { nav.push(.collection(col)) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                CachedAsyncImage(
+                                    urlString: sizedThumb(col.thumbnail, px: 140),
+                                    cornerRadius: 8,
+                                    isCircle: col.kind == .artist
+                                )
+                                .frame(width: 52, height: 52)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(col.title)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundColor(p.textPrimary)
+                                        .lineLimit(1)
+                                    Text(col.displaySubtitle)
+                                        .font(.system(size: 13))
+                                        .foregroundColor(p.textMuted)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScaleStyle(scale: 0.985))
                     }
                 }
-                .padding(.bottom, 165)
+
+                if library.playlists.isEmpty && library.saved.isEmpty {
+                    Text("Crée une playlist avec + ou suis des artistes et albums pour les retrouver ici.")
+                        .font(.system(size: 14))
+                        .foregroundColor(p.textMuted)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 32)
+                        .padding(.top, 24)
+                }
             }
-            .scrollIndicators(.hidden)
+            .padding(.bottom, player.current != nil ? 142 : 84)
         }
-        .navigationBarHidden(true)
+        .scrollIndicators(.hidden)
+        .background(ZSBackgroundView())
+        .toolbar(.hidden, for: .navigationBar)
         .alert("Nouvelle playlist", isPresented: $showNewPlaylist) {
             TextField("Nom de la playlist", text: $newPlaylistName)
             Button("Annuler", role: .cancel) {}
@@ -242,6 +260,32 @@ struct LibraryView: View {
                 nav.push(.localPlaylist(id: pl.id))
             }
         }
+    }
+
+    private func smartRow(title: String, sub: String, icon: String, colors: [Color], action: @escaping () -> Void) -> some View {
+        let p = theme.palette
+        return Button(action: action) {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 52, height: 52)
+                    .overlay(Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundColor(.white))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(p.textPrimary)
+                    Text(sub)
+                        .font(.system(size: 13))
+                        .foregroundColor(p.textMuted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(p.textMuted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle(scale: 0.985))
     }
 
     @ViewBuilder
@@ -298,15 +342,13 @@ struct SettingsView: View {
 
     var body: some View {
         let p = theme.palette
-        ZStack {
-            ZSBackgroundView()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("Réglages")
-                        .font(.system(size: 31, weight: .heavy))
-                        .foregroundColor(p.textPrimary)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Réglages")
+                    .font(.system(size: 31, weight: .heavy))
+                    .foregroundColor(p.textPrimary)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
 
                     // 1. Apparence (Zsound Bleu vs Noir pur OLED)
                     settingsGroup(title: "Apparence", p: p) {
@@ -426,7 +468,78 @@ struct SettingsView: View {
                         .padding(.vertical, 12)
                     }
 
-                    // 3. Lecture & Minuteur
+                    // 3. Algorithme ZS (porté de Zsound PC)
+                    settingsGroup(title: "Algorithme ZS", p: p) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Style de recommandations")
+                                .font(.system(size: 15.5, weight: .semibold))
+                                .foregroundColor(p.textPrimary)
+                            ForEach(AlgoMode.allCases) { m in
+                                let isOn = library.algoMode == m
+                                Button {
+                                    Haptics.selection()
+                                    library.algoMode = m
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: isOn ? "largecircle.fill.circle" : "circle")
+                                            .font(.system(size: 16))
+                                            .foregroundColor(isOn ? p.accentLight : p.textMuted)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(m.title)
+                                                .font(.system(size: 14.5, weight: isOn ? .bold : .medium))
+                                                .foregroundColor(isOn ? p.textPrimary : p.textSecondary)
+                                            Text(m.description)
+                                                .font(.system(size: 11.5))
+                                                .foregroundColor(p.textMuted)
+                                        }
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 9)
+                                    .background(isOn ? p.accent.opacity(0.18) : Color.white.opacity(0.03))
+                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                }
+                                .buttonStyle(PressScaleStyle(scale: 0.98))
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+
+                        Divider().background(p.edge)
+
+                        Toggle(isOn: $library.smartShuffle) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Smart Shuffle")
+                                    .font(.system(size: 15.5, weight: .medium))
+                                    .foregroundColor(p.textPrimary)
+                                Text("Intercale 1 découverte ZS tous les 4 titres en lecture aléatoire")
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(p.textMuted)
+                            }
+                        }
+                        .tint(p.accent)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+
+                        if !library.skippedTracks.isEmpty {
+                            Divider().background(p.edge)
+                            Button {
+                                library.resetSkips()
+                                player.showToast("Préférences de skip réinitialisées")
+                            } label: {
+                                HStack {
+                                    Text("Réinitialiser les skips appris (\(library.skippedTracks.count))")
+                                        .font(.system(size: 14.5, weight: .medium))
+                                        .foregroundColor(p.accentLight)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                            }
+                        }
+                    }
+
+                    // 4. Lecture & Minuteur
                     settingsGroup(title: "Lecture", p: p) {
                         Toggle(isOn: $library.autoplay) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -488,6 +601,7 @@ struct SettingsView: View {
                         Button {
                             Task {
                                 await ImageLoader.shared.clear()
+                                await YouTube.clearCache()
                                 player.clearStreamCache()
                                 cacheBytes = await ImageLoader.shared.diskUsageBytes()
                                 player.showToast("Cache vidé")
@@ -589,11 +703,11 @@ struct SettingsView: View {
                         }
                     }
                 }
-                .padding(.bottom, 165)
+                .padding(.bottom, player.current != nil ? 142 : 84)
             }
             .scrollIndicators(.hidden)
-        }
-        .navigationBarHidden(true)
+            .background(ZSBackgroundView())
+            .toolbar(.hidden, for: .navigationBar)
         .task {
             cacheBytes = await ImageLoader.shared.diskUsageBytes()
         }

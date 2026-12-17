@@ -139,27 +139,24 @@ struct ZSBackgroundView: View {
     var body: some View {
         let p = theme.palette
         ZStack {
-            p.bg.ignoresSafeArea()
+            p.bg
             if !p.isOLED {
-                GeometryReader { geo in
-                    ZStack {
-                        RadialGradient(
-                            colors: [p.glowTopLeft, .clear],
-                            center: .topLeading,
-                            startRadius: 10,
-                            endRadius: max(geo.size.width, 320) * 0.95
-                        )
-                        RadialGradient(
-                            colors: [p.glowTopRight, .clear],
-                            center: .topTrailing,
-                            startRadius: 10,
-                            endRadius: max(geo.size.width, 320) * 0.75
-                        )
-                    }
-                    .ignoresSafeArea()
-                }
+                RadialGradient(
+                    colors: [p.glowTopLeft, .clear],
+                    center: .topLeading,
+                    startRadius: 10,
+                    endRadius: 380
+                )
+                RadialGradient(
+                    colors: [p.glowTopRight, .clear],
+                    center: .topTrailing,
+                    startRadius: 10,
+                    endRadius: 320
+                )
             }
         }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
 
@@ -209,6 +206,20 @@ struct PressScaleStyle: ButtonStyle {
 
 // MARK: - Brand Logo & Animated Equalizer
 
+struct ZLogoGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let sx = rect.width / 520.0
+        let sy = rect.height / 520.0
+        let pt = { (x: CGFloat, y: CGFloat) in CGPoint(x: rect.minX + (x - 252) * sx, y: rect.minY + (y - 252) * sy) }
+        path.move(to: pt(318, 318))
+        path.addLine(to: pt(706, 318))
+        path.addLine(to: pt(318, 706))
+        path.addLine(to: pt(706, 706))
+        return path
+    }
+}
+
 struct ZsoundLogoMark: View {
     var size: CGFloat = 32
 
@@ -230,9 +241,9 @@ struct ZsoundLogoMark: View {
                     RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.7)
                 )
-            Text("Z")
-                .font(.system(size: size * 0.58, weight: .black, design: .rounded))
-                .foregroundColor(.white)
+            ZLogoGlyph()
+                .stroke(.white, style: StrokeStyle(lineWidth: size * 0.16, lineCap: .round, lineJoin: .round))
+                .frame(width: size * 0.54, height: size * 0.54)
         }
         .frame(width: size, height: size)
         .shadow(color: Color(red: 0.165, green: 0.357, blue: 0.941).opacity(0.35), radius: 8, y: 3)
@@ -323,28 +334,32 @@ struct CachedAsyncImage: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            theme.palette.cardFill
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .transition(.opacity.animation(.easeOut(duration: 0.18)))
-            } else {
-                Image(systemName: isCircle ? "person.fill" : "music.note")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(theme.palette.textMuted.opacity(0.6))
+        Color.clear
+            .overlay(
+                ZStack {
+                    theme.palette.cardFill
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .transition(.opacity.animation(.easeOut(duration: 0.18)))
+                    } else {
+                        Image(systemName: isCircle ? "person.fill" : "music.note")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundColor(theme.palette.textMuted.opacity(0.6))
+                    }
+                }
+            )
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: isCircle ? 9999 : cornerRadius, style: .continuous))
+            .task(id: urlString) {
+                if let hit = await ImageLoader.shared.cached(urlString) {
+                    image = hit
+                } else {
+                    image = nil
+                    let loaded = await ImageLoader.shared.load(urlString)
+                    if !Task.isCancelled { image = loaded }
+                }
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: isCircle ? 9999 : cornerRadius, style: .continuous))
-        .task(id: urlString) {
-            if let hit = await ImageLoader.shared.cached(urlString) {
-                image = hit
-            } else {
-                image = nil
-                let loaded = await ImageLoader.shared.load(urlString)
-                if !Task.isCancelled { image = loaded }
-            }
-        }
     }
 }

@@ -98,7 +98,7 @@ struct CollectionItem: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-struct Shelf: Identifiable, Hashable, Sendable {
+struct Shelf: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let title: String
     let tracks: [Track]
@@ -261,6 +261,7 @@ struct ZSMix: Identifiable, Hashable, Sendable {
     let title: String
     let subtitle: String
     let thumbnail: String
+    let seed: Track
     let tracks: [Track]
     let accentHex: String
 }

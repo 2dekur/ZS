@@ -42,8 +42,8 @@ struct RootView: View {
 
                 FloatingLiquidTabBar()
             }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 4)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
             .animation(.spring(response: 0.36, dampingFraction: 0.82), value: player.current != nil)
             .animation(.spring(response: 0.30, dampingFraction: 0.82), value: player.toastMessage)
         }
@@ -100,6 +100,12 @@ struct RootView: View {
             LocalCollectionView(mode: .liked)
         case .recents:
             LocalCollectionView(mode: .recents)
+        case .onRepeat:
+            LocalCollectionView(mode: .onRepeat)
+        case .momentMix:
+            LocalCollectionView(mode: .momentMix)
+        case .forgotten:
+            LocalCollectionView(mode: .forgotten)
         case .zsMix(let mix):
             LocalCollectionView(mode: .zsMix(mix))
         }
