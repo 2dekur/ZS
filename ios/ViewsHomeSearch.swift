@@ -180,7 +180,7 @@ struct HomeView: View {
                                                 .padding(11)
                                             }
                                             .frame(width: 148, height: 148)
-                                            .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+                                            .shadow(color: .black.opacity(0.28), radius: 6, y: 3)
 
                                             Text(mix.subtitle)
                                                 .font(.system(size: 12.5))
@@ -226,7 +226,8 @@ struct HomeView: View {
                         shelf: Shelf(id: "home-recents", title: "Écoutés récemment", tracks: recents),
                         onOpenCollection: { nav.push(.collection($0)) },
                         onPlayTrack: { idx in
-                            player.playList(recents, startAt: idx, source: PlaySource(title: "Écoutés récemment", kind: .recent, id: "recent"))
+                            let chosen = recents[idx]
+                            player.playMix(from: chosen, title: "Radio · \(chosen.title)")
                         }
                     )
                 }
@@ -468,7 +469,7 @@ struct HomeView: View {
                     .padding(11)
                 }
                 .frame(width: 148, height: 148)
-                .shadow(color: .black.opacity(0.32), radius: 10, y: 5)
+                .shadow(color: .black.opacity(0.28), radius: 6, y: 3)
 
                 Text(subtitle)
                     .font(.system(size: 12.5))
@@ -908,7 +909,7 @@ struct SearchView: View {
                         .padding(.horizontal, 16)
                         ForEach(Array(res.songs.prefix(5).enumerated()), id: \.offset) { idx, track in
                             TrackRowView(track: track, index: idx) {
-                                player.playList(res.songs, startAt: idx, source: PlaySource(title: "Recherche « \(query) »", kind: .search))
+                                player.playMix(from: track, title: "Radio · \(track.title)")
                             }
                         }
                     }
@@ -938,7 +939,7 @@ struct SearchView: View {
             } else if filter == .songs {
                 ForEach(Array(res.songs.enumerated()), id: \.offset) { idx, track in
                     TrackRowView(track: track, index: idx) {
-                        player.playList(res.songs, startAt: idx, source: PlaySource(title: "Recherche « \(query) »", kind: .search))
+                        player.playMix(from: track, title: "Radio · \(track.title)")
                     }
                 }
             } else {

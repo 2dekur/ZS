@@ -388,7 +388,7 @@ enum YouTube {
     ) async -> [Track] {
         let extra = ZSAlgorithm.pickSeeds(current: seed, liked: liked, recent: recent, profile: profile, mode: mode)
         let allSeeds = [seed] + extra
-        let radios: [[Track]] = await withTaskGroup(of: (Int, [Track]).self) { group in
+        var radios: [[Track]] = await withTaskGroup(of: (Int, [Track]).self) { group in
             for (idx, s) in allSeeds.enumerated() {
                 group.addTask {
                     let tracks = (try? await radio(videoId: s.id)) ?? []
@@ -400,6 +400,19 @@ enum YouTube {
                 buckets[idx] = tracks
             }
             return buckets
+        }
+        // 2-hop vibe-anchor expansion: ensure multi-seed collaborative consensus even on cold start.
+        if extra.isEmpty || radios.count < 2, let seedRadio = radios.first {
+            let seedArtist = ZSAlgorithm.primaryArtist(seed)
+            if let peer = seedRadio.first(where: {
+                $0.id != seed.id &&
+                ZSAlgorithm.primaryArtist($0) != seedArtist &&
+                !ZSAlgorithm.isVariantTitle($0.title)
+            }),
+               let peerRadio = try? await radio(videoId: peer.id),
+               !peerRadio.isEmpty {
+                radios.append(peerRadio)
+            }
         }
         return ZSAlgorithm.buildMix(
             seed: seed,

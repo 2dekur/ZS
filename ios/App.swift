@@ -53,6 +53,7 @@ struct RootView: View {
                 .environmentObject(theme)
                 .environmentObject(library)
                 .environmentObject(player)
+                .environmentObject(player.clock)
                 .environmentObject(nav)
         }
         .sheet(item: Binding(
@@ -63,6 +64,7 @@ struct RootView: View {
                 .environmentObject(theme)
                 .environmentObject(library)
                 .environmentObject(player)
+                .environmentObject(player.clock)
                 .environmentObject(nav)
         }
     }
@@ -153,6 +155,7 @@ struct ZsoundApp: App {
                 .environmentObject(theme)
                 .environmentObject(library)
                 .environmentObject(player)
+                .environmentObject(player.clock)
                 .environmentObject(nav)
                 .tint(theme.palette.accentLight)
                 .preferredColorScheme(.dark)

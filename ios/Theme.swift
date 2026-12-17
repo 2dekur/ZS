@@ -92,24 +92,49 @@ enum Haptics {
         UserDefaults.standard.object(forKey: "zs.haptics") as? Bool ?? true
     }
 
+    @MainActor private static let lightGen: UIImpactFeedbackGenerator = {
+        let g = UIImpactFeedbackGenerator(style: .light)
+        g.prepare()
+        return g
+    }()
+    @MainActor private static let mediumGen: UIImpactFeedbackGenerator = {
+        let g = UIImpactFeedbackGenerator(style: .medium)
+        g.prepare()
+        return g
+    }()
+    @MainActor private static let selectionGen: UISelectionFeedbackGenerator = {
+        let g = UISelectionFeedbackGenerator()
+        g.prepare()
+        return g
+    }()
+    @MainActor private static let notifGen: UINotificationFeedbackGenerator = {
+        let g = UINotificationFeedbackGenerator()
+        g.prepare()
+        return g
+    }()
+
     @MainActor static func light() {
         guard enabled else { return }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        lightGen.impactOccurred()
+        lightGen.prepare()
     }
 
     @MainActor static func medium() {
         guard enabled else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        mediumGen.impactOccurred()
+        mediumGen.prepare()
     }
 
     @MainActor static func selection() {
         guard enabled else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
+        selectionGen.selectionChanged()
+        selectionGen.prepare()
     }
 
     @MainActor static func success() {
         guard enabled else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        notifGen.notificationOccurred(.success)
+        notifGen.prepare()
     }
 }
 
@@ -155,6 +180,7 @@ struct ZSBackgroundView: View {
                 )
             }
         }
+        .drawingGroup()
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
@@ -286,12 +312,17 @@ struct AnimatedEqualizer: View {
 
 actor ImageLoader {
     static let shared = ImageLoader()
-    private let memory = NSCache<NSString, UIImage>()
+    nonisolated static let memoryCache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 450
+        c.totalCostLimit = 90 * 1024 * 1024
+        return c
+    }()
+
     private let session: URLSession
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
 
     init() {
-        memory.countLimit = 400
-        memory.totalCostLimit = 80 * 1024 * 1024
         let cache = URLCache(memoryCapacity: 24 * 1024 * 1024, diskCapacity: 150 * 1024 * 1024, diskPath: "zs_img_cache")
         let cfg = URLSessionConfiguration.default
         cfg.urlCache = cache
@@ -299,24 +330,39 @@ actor ImageLoader {
         self.session = URLSession(configuration: cfg)
     }
 
+    nonisolated static func cachedSync(_ url: String) -> UIImage? {
+        guard !url.isEmpty else { return nil }
+        return memoryCache.object(forKey: url as NSString)
+    }
+
     func cached(_ url: String) -> UIImage? {
-        memory.object(forKey: url as NSString)
+        Self.cachedSync(url)
     }
 
     func load(_ urlString: String) async -> UIImage? {
         guard !urlString.isEmpty, let url = URL(string: urlString) else { return nil }
-        if let hit = memory.object(forKey: urlString as NSString) { return hit }
-        var req = URLRequest(url: url)
-        req.cachePolicy = .returnCacheDataElseLoad
-        guard let (data, _) = try? await session.data(for: req),
-              let img = UIImage(data: data)
-        else { return nil }
-        memory.setObject(img, forKey: urlString as NSString, cost: data.count)
+        if let hit = Self.memoryCache.object(forKey: urlString as NSString) { return hit }
+        if let running = inFlight[urlString] { return await running.value }
+
+        let session = self.session
+        let task = Task<UIImage?, Never> {
+            var req = URLRequest(url: url)
+            req.cachePolicy = .returnCacheDataElseLoad
+            guard let (data, _) = try? await session.data(for: req),
+                  let raw = UIImage(data: data)
+            else { return nil }
+            let decoded = raw.preparingForDisplay() ?? raw
+            Self.memoryCache.setObject(decoded, forKey: urlString as NSString, cost: data.count)
+            return decoded
+        }
+        inFlight[urlString] = task
+        let img = await task.value
+        inFlight.removeValue(forKey: urlString)
         return img
     }
 
     func clear() {
-        memory.removeAllObjects()
+        Self.memoryCache.removeAllObjects()
         session.configuration.urlCache?.removeAllCachedResponses()
     }
 
@@ -334,15 +380,15 @@ struct CachedAsyncImage: View {
     @State private var image: UIImage?
 
     var body: some View {
+        let resolved = image ?? ImageLoader.cachedSync(urlString)
         Color.clear
             .overlay(
                 ZStack {
                     theme.palette.cardFill
-                    if let image {
-                        Image(uiImage: image)
+                    if let resolved {
+                        Image(uiImage: resolved)
                             .resizable()
                             .scaledToFill()
-                            .transition(.opacity.animation(.easeOut(duration: 0.18)))
                     } else {
                         Image(systemName: isCircle ? "person.fill" : "music.note")
                             .font(.system(size: 18, weight: .medium))
@@ -353,13 +399,13 @@ struct CachedAsyncImage: View {
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: isCircle ? 9999 : cornerRadius, style: .continuous))
             .task(id: urlString) {
-                if let hit = await ImageLoader.shared.cached(urlString) {
-                    image = hit
-                } else {
-                    image = nil
-                    let loaded = await ImageLoader.shared.load(urlString)
-                    if !Task.isCancelled { image = loaded }
+                if let hit = ImageLoader.cachedSync(urlString) {
+                    if image == nil { image = hit }
+                    return
                 }
+                image = nil
+                let loaded = await ImageLoader.shared.load(urlString)
+                if !Task.isCancelled { image = loaded }
             }
     }
 }

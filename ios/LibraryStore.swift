@@ -56,8 +56,8 @@ final class LibraryStore: ObservableObject {
     @Published var searches: [String] = []
     @Published var playCounts: [String: Int] = [:]
     @Published var artistPlayCounts: [String: Int] = [:]
-    @Published var totalListeningSeconds: Int = 0
-    @Published var moodCovers: [String: String] = [:]
+    var totalListeningSeconds: Int = 0
+    var moodCovers: [String: String] = [:]
     @Published var playLog: [PlayRecord] = []
     @Published var skippedTracks: [String: Int] = [:]
     @Published var skippedArtists: [String: Int] = [:]
@@ -92,7 +92,13 @@ final class LibraryStore: ObservableObject {
 
     private let fileURL: URL
     private var saveWorkItem: DispatchWorkItem?
+    private var dataVersion: Int = 0
     private var dayClusterCache: (day: Int, sig: Int, clusters: [MixCluster])?
+    private var cachedDefaultProfile: (ver: Int, profile: ListenerProfile)?
+    private var cachedTopAffinities: (ver: Int, limit: Int, stats: [ArtistAffinityStat])?
+    private var cachedOnRepeat: (ver: Int, tracks: [Track])?
+    private var cachedMoment: (ver: Int, moment: DayMoment, tracks: [Track])?
+    private var cachedForgotten: (ver: Int, tracks: [Track])?
 
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -139,6 +145,7 @@ final class LibraryStore: ObservableObject {
         dislikedTrackIds = payload.dislikedTrackIds
         discoverWeeklyWeek = payload.discoverWeeklyWeek
         discoverWeeklyTracks = payload.discoverWeeklyTracks
+        dataVersion += 1
     }
 
     private func scheduleSave() {
@@ -183,10 +190,12 @@ final class LibraryStore: ObservableObject {
         Haptics.light()
         if isLiked(track.id) {
             likes.removeAll { $0.id == track.id }
+            dataVersion += 1
             scheduleSave()
             return false
         } else {
             likes.insert(track, at: 0)
+            dataVersion += 1
             scheduleSave()
             return true
         }
@@ -201,10 +210,12 @@ final class LibraryStore: ObservableObject {
         Haptics.light()
         if isSaved(item.id) {
             saved.removeAll { $0.id == item.id }
+            dataVersion += 1
             scheduleSave()
             return false
         } else {
             saved.insert(item, at: 0)
+            dataVersion += 1
             scheduleSave()
             return true
         }
@@ -221,6 +232,7 @@ final class LibraryStore: ObservableObject {
         if !primaryArtist.isEmpty {
             artistPlayCounts[primaryArtist, default: 0] += 1
         }
+        dataVersion += 1
         scheduleSave()
     }
 
@@ -230,6 +242,7 @@ final class LibraryStore: ObservableObject {
         if playLog.count > 2000 {
             playLog = Array(playLog.suffix(2000))
         }
+        dataVersion += 1
         scheduleSave()
     }
 
@@ -239,12 +252,14 @@ final class LibraryStore: ObservableObject {
         if !artist.isEmpty {
             skippedArtists[artist, default: 0] += 1
         }
+        dataVersion += 1
         scheduleSave()
     }
 
     func resetSkips() {
         skippedTracks = [:]
         skippedArtists = [:]
+        dataVersion += 1
         scheduleSave()
     }
 
@@ -257,6 +272,7 @@ final class LibraryStore: ObservableObject {
         Haptics.light()
         if let idx = dislikedTrackIds.firstIndex(of: track.id) {
             dislikedTrackIds.remove(at: idx)
+            dataVersion += 1
             scheduleSave()
             return false
         } else {
@@ -265,6 +281,7 @@ final class LibraryStore: ObservableObject {
             if !artist.isEmpty {
                 skippedArtists[artist, default: 0] += 1
             }
+            dataVersion += 1
             scheduleSave()
             return true
         }
@@ -272,6 +289,7 @@ final class LibraryStore: ObservableObject {
 
     func clearDisliked() {
         dislikedTrackIds = []
+        dataVersion += 1
         scheduleSave()
     }
 
@@ -284,7 +302,14 @@ final class LibraryStore: ObservableObject {
     }
 
     func listenerProfile(session: SessionContext = SessionContext()) -> ListenerProfile {
-        ZSAlgorithm.buildTasteProfile(
+        let isEmptySession = session.boostedArtists.isEmpty
+            && session.penalizedArtists.isEmpty
+            && session.playedIds.isEmpty
+            && session.seedArtists.isEmpty
+        if isEmptySession, let cached = cachedDefaultProfile, cached.ver == dataVersion {
+            return cached.profile
+        }
+        let built = ZSAlgorithm.buildTasteProfile(
             log: playLog,
             likes: likes,
             playlists: playlists,
@@ -295,10 +320,19 @@ final class LibraryStore: ObservableObject {
             dislikedTrackIds: Set(dislikedTrackIds),
             session: session
         )
+        if isEmptySession {
+            cachedDefaultProfile = (dataVersion, built)
+        }
+        return built
     }
 
     func topArtistAffinities(limit: Int = 6) -> [ArtistAffinityStat] {
-        ZSAlgorithm.topArtistAffinities(profile: listenerProfile(), log: playLog, likes: likes, recents: recents, limit: limit)
+        if let cached = cachedTopAffinities, cached.ver == dataVersion, cached.limit == limit {
+            return cached.stats
+        }
+        let stats = ZSAlgorithm.topArtistAffinities(profile: listenerProfile(), log: playLog, likes: likes, recents: recents, limit: limit)
+        cachedTopAffinities = (dataVersion, limit, stats)
+        return stats
     }
 
     func topTasteSeed() -> (artistName: String, seed: Track)? {
@@ -377,6 +411,7 @@ final class LibraryStore: ObservableObject {
         recents = []
         recentCols = []
         playLog = []
+        dataVersion += 1
         scheduleSave()
     }
 
@@ -413,6 +448,7 @@ final class LibraryStore: ObservableObject {
             createdAt: Date()
         )
         playlists.insert(pl, at: 0)
+        dataVersion += 1
         scheduleSave()
         return pl
     }
@@ -426,6 +462,7 @@ final class LibraryStore: ObservableObject {
 
     func deletePlaylist(id: String) {
         playlists.removeAll { $0.id == id }
+        dataVersion += 1
         scheduleSave()
     }
 
@@ -434,6 +471,7 @@ final class LibraryStore: ObservableObject {
         guard let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return false }
         if playlists[idx].tracks.contains(where: { $0.id == track.id }) { return false }
         playlists[idx].tracks.append(track)
+        dataVersion += 1
         scheduleSave()
         return true
     }
@@ -441,6 +479,7 @@ final class LibraryStore: ObservableObject {
     func removeTrack(_ trackId: String, from playlistId: String) {
         guard let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
         playlists[idx].tracks.removeAll { $0.id == trackId }
+        dataVersion += 1
         scheduleSave()
     }
 
@@ -481,15 +520,27 @@ final class LibraryStore: ObservableObject {
     }
 
     func onRepeatTracks() -> [Track] {
-        ZSAlgorithm.onRepeat(log: playLog, limit: 30)
+        if let cached = cachedOnRepeat, cached.ver == dataVersion { return cached.tracks }
+        let res = ZSAlgorithm.onRepeat(log: playLog, limit: 30)
+        cachedOnRepeat = (dataVersion, res)
+        return res
     }
 
     func momentMixTracks() -> [Track] {
-        ZSAlgorithm.momentTracks(log: playLog, liked: likes, limit: 20)
+        let curMoment = DayMoment.current()
+        if let cached = cachedMoment, cached.ver == dataVersion, cached.moment == curMoment {
+            return cached.tracks
+        }
+        let res = ZSAlgorithm.momentTracks(log: playLog, liked: likes, limit: 20)
+        cachedMoment = (dataVersion, curMoment, res)
+        return res
     }
 
     func forgottenTracks() -> [Track] {
-        ZSAlgorithm.forgottenFavorites(log: playLog, liked: likes, limit: 30)
+        if let cached = cachedForgotten, cached.ver == dataVersion { return cached.tracks }
+        let res = ZSAlgorithm.forgottenFavorites(log: playLog, liked: likes, limit: 30)
+        cachedForgotten = (dataVersion, res)
+        return res
     }
 
     func wrappedSummary(days: Int? = nil) -> WrappedSummary {

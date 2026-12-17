@@ -13,15 +13,31 @@ private struct SavedSession: Codable {
 }
 
 @MainActor
+final class PlaybackClock: ObservableObject {
+    @Published var currentTime: Double = 0
+    @Published var duration: Double = 0
+}
+
+@MainActor
 final class PlayerEngine: ObservableObject {
+    let clock = PlaybackClock()
+
     @Published var queue: [Track] = []
     @Published var index: Int = -1
     @Published var current: Track?
     @Published var source: PlaySource?
     @Published var isPlaying: Bool = false
     @Published var isLoading: Bool = false
-    @Published var currentTime: Double = 0
-    @Published var duration: Double = 0
+    @Published var isBuildingMix: Bool = false
+
+    var currentTime: Double {
+        get { clock.currentTime }
+        set { clock.currentTime = newValue }
+    }
+    var duration: Double {
+        get { clock.duration }
+        set { clock.duration = newValue }
+    }
     @Published var shuffle: Bool {
         didSet { UserDefaults.standard.set(shuffle, forKey: "zs.shuffle") }
     }
@@ -50,6 +66,7 @@ final class PlayerEngine: ObservableObject {
     private var statusWatch: AnyCancellable?
     private var timeObserver: Any?
     private var toastTask: Task<Void, Never>?
+    private var mixBuildTask: Task<[Track], Never>?
     private var sleepTimer: Timer?
     private var lastSecondCounted: Int = -1
     private var listenedTrack: Track?
@@ -190,6 +207,9 @@ final class PlayerEngine: ObservableObject {
     func playList(_ tracks: [Track], startAt: Int = 0, source: PlaySource? = nil, shuffle overrideShuffle: Bool? = nil) {
         guard !tracks.isEmpty else { return }
         Haptics.light()
+        mixBuildTask?.cancel()
+        mixBuildTask = nil
+        isBuildingMix = false
         self.source = source
         if let overrideShuffle { self.shuffle = overrideShuffle }
         let safeIndex = tracks.indices.contains(startAt) ? startAt : 0
@@ -213,12 +233,16 @@ final class PlayerEngine: ObservableObject {
     /// Plays `seed` immediately, then builds a full 30-track ZS Algorithm mix around it in the background.
     func playMix(from seed: Track, title: String? = nil) {
         Haptics.light()
+        mixBuildTask?.cancel()
+        isBuildingMix = true
         self.source = PlaySource(title: title ?? "Mix \(seed.title)", kind: .radio, id: seed.id)
         self.shuffle = false
         self.originalOrder = nil
         self.queue = [seed]
         playAt(0)
-        Task {
+        mixBuildTask = Task { [weak self] in
+            guard let self else { return [] }
+            defer { self.isBuildingMix = false }
             let profile = library.listenerProfile(session: session)
             let mix = await YouTube.buildMix(
                 seed: seed,
@@ -228,13 +252,14 @@ final class PlayerEngine: ObservableObject {
                 mode: library.algoMode,
                 limit: 30
             )
-            guard current?.id == seed.id, !mix.isEmpty else { return }
+            guard !Task.isCancelled, current?.id == seed.id, !mix.isEmpty else { return [] }
             let existing = Set(queue.map(\.id))
             let added = mix.filter { !existing.contains($0.id) }
             if !added.isEmpty {
                 queue.append(contentsOf: added)
                 if library.preloadNext { prefetchUpcoming(count: 2) }
             }
+            return added
         }
     }
 
@@ -757,6 +782,13 @@ final class PlayerEngine: ObservableObject {
     }
 
     private func loadRadioAndContinue(from track: Track) async {
+        if let pending = mixBuildTask {
+            _ = await pending.value
+            if queue.indices.contains(index + 1) {
+                playAt(index + 1)
+                return
+            }
+        }
         let list = await YouTube.buildMix(
             seed: track,
             profile: library.listenerProfile(session: session),

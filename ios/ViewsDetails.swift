@@ -244,7 +244,7 @@ struct TrackCardView: View {
                 ZStack(alignment: .bottomTrailing) {
                     CachedAsyncImage(urlString: sizedThumb(track.thumbnail, px: 300), cornerRadius: 11)
                         .frame(width: 146, height: 146)
-                        .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+                        .shadow(color: .black.opacity(0.28), radius: 6, y: 3)
                     if isCurrent {
                         ZStack {
                             Circle().fill(p.accent).frame(width: 30, height: 30)
@@ -286,7 +286,7 @@ struct CollectionCardView: View {
                     isCircle: isArtist
                 )
                 .frame(width: 146, height: 146)
-                .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+                .shadow(color: .black.opacity(0.28), radius: 6, y: 3)
 
                 Text(item.title)
                     .font(.system(size: 13.5, weight: .semibold))
@@ -1031,7 +1031,7 @@ struct ArtistDetailView: View {
                             shelf: shelf,
                             onOpenCollection: { nav.push(.collection($0)) },
                             onPlayTrack: { idx in
-                                player.playList(shelf.tracks, startAt: idx, source: PlaySource(title: shelf.title, kind: .shelf))
+                                player.playMix(from: shelf.tracks[idx], title: shelf.title)
                             }
                         )
                     }
@@ -1106,7 +1106,7 @@ struct MoodDetailView: View {
                             shelf: shelf,
                             onOpenCollection: { nav.push(.collection($0)) },
                             onPlayTrack: { idx in
-                                player.playList(shelf.tracks, startAt: idx, source: PlaySource(title: shelf.title, kind: .shelf))
+                                player.playMix(from: shelf.tracks[idx], title: shelf.title)
                             }
                         )
                     }

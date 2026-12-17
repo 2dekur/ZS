@@ -210,4 +210,8 @@ precondition(reranked.map(\.id) == ["bst1", "pen1"], "rerankRemainingQueue faile
 let clusters = ZSAlgorithm.zsMixClusters(profile: tasteProfile, log: tasteLog, liked: [tasteRecentTrack], recent: [tasteCoTrack], now: now, count: 4)
 precondition(clusters.first?.relatedArtistNames.contains("Artiste Graph") == true, "zsMixClusters graph pairing failed")
 
+precondition(ZSAlgorithm.isVariantTitle("MMA (Lyrics)"), "variantRegex failed on Lyrics")
+precondition(ZSAlgorithm.isVariantTitle("MMA (TikTok Version)"), "variantRegex failed on TikTok")
+precondition(!ZSAlgorithm.isVariantTitle("MMA") && !ZSAlgorithm.isVariantTitle("Mélo Décalé"), "variantRegex false positive on studio title")
+
 print("all iOS core checks ok")

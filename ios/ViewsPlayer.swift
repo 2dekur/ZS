@@ -75,6 +75,8 @@ struct FloatingLiquidTabBar: View {
                     )
                     .frame(width: lensW, height: lensH)
                     .position(x: lensX, y: barHeight / 2)
+                    .animation(isDragging ? nil : .spring(response: 0.28, dampingFraction: 0.78), value: lensX)
+                    .animation(.spring(response: 0.24, dampingFraction: 0.74), value: isDragging)
 
                 // Tab icons & labels with live proximity magnification under the glass lens
                 HStack(spacing: 0) {
@@ -109,19 +111,14 @@ struct FloatingLiquidTabBar: View {
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { value in
                         if !isDragging {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) {
-                                isDragging = true
-                            }
+                            isDragging = true
                         }
                         dragCenterX = value.location.x
                         let idx = tabIndex(at: value.location.x, slotWidth: slotWidth, count: tabs.count)
                         let candidate = tabs[idx]
                         if hoveredTab != candidate {
                             hoveredTab = candidate
-                            if nav.tab != candidate {
-                                Haptics.selection()
-                                nav.tab = candidate
-                            }
+                            Haptics.selection()
                         }
                     }
                     .onEnded { value in
@@ -131,19 +128,13 @@ struct FloatingLiquidTabBar: View {
                         if wasTap {
                             nav.selectTab(target)
                         } else {
-                            if nav.tab != target {
-                                Haptics.light()
-                                nav.tab = target
-                            }
+                            nav.selectTab(target)
                         }
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
-                            isDragging = false
-                            dragCenterX = nil
-                            hoveredTab = nil
-                        }
+                        isDragging = false
+                        dragCenterX = nil
+                        hoveredTab = nil
                     }
             )
-            .animation(.spring(response: 0.32, dampingFraction: 0.78), value: nav.tab)
         }
         .frame(height: barHeight)
         .frame(maxWidth: 420)
@@ -173,11 +164,6 @@ struct MiniPlayerBar: View {
     @EnvironmentObject private var nav: NavigationCoordinator
 
     @State private var dragX: CGFloat = 0
-
-    private var progress: Double {
-        guard player.duration > 0 else { return 0 }
-        return min(1, max(0, player.currentTime / player.duration))
-    }
 
     var body: some View {
         let p = theme.palette
@@ -220,6 +206,7 @@ struct MiniPlayerBar: View {
 
                 Button {
                     let nowLiked = library.toggleLike(track)
+                    if nowLiked { player.notifyLiked(track) }
                     player.showToast(nowLiked ? "Ajouté aux titres likés" : "Retiré des titres likés")
                 } label: {
                     Image(systemName: liked ? "heart.fill" : "heart")
@@ -252,16 +239,10 @@ struct MiniPlayerBar: View {
             .padding(.horizontal, 10)
             .frame(height: 56)
 
-            // Top razor progress indicator
-            GeometryReader { geo in
-                let barW = max(0, geo.size.width - 24)
-                Capsule()
-                    .fill(p.accentLight)
-                    .frame(width: barW * progress, height: 2)
-                    .padding(.horizontal, 12)
-            }
-            .frame(height: 2)
-            .allowsHitTesting(false)
+            // Top razor progress indicator (isolated so only this 2pt bar re-renders on clock ticks)
+            MiniPlayerProgressBar(accentColor: p.accentLight)
+                .frame(height: 2)
+                .allowsHitTesting(false)
         }
         .frame(maxWidth: 420)
         .background(LiquidGlassSurface(cornerRadius: 16, isElevated: true))
@@ -298,8 +279,6 @@ struct FullPlayerView: View {
     @State private var showLyrics = false
     @State private var lyrics: LyricsResult?
     @State private var lyricsLoading = false
-    @State private var isDraggingSeek = false
-    @State private var dragProgress: Double = 0
     @State private var dismissOffsetY: CGFloat = 0
 
     private var track: Track? { player.current }
@@ -354,10 +333,9 @@ struct FullPlayerView: View {
                         // Center Stage: Cover Art <-> Synced Lyrics
                         ZStack {
                             if showLyrics {
-                                LyricsStageView(
+                                FullPlayerLyricsContainer(
                                     lyrics: lyrics,
                                     isLoading: lyricsLoading,
-                                    currentTime: player.currentTime,
                                     onSeek: { player.seek(to: $0) }
                                 )
                                 .transition(.opacity)
@@ -405,6 +383,7 @@ struct FullPlayerView: View {
 
                                 Button {
                                     let liked = library.toggleLike(track)
+                                    if liked { player.notifyLiked(track) }
                                     player.showToast(liked ? "Ajouté aux titres likés" : "Retiré des titres likés")
                                 } label: {
                                     Image(systemName: library.isLiked(track.id) ? "heart.fill" : "heart")
@@ -434,27 +413,9 @@ struct FullPlayerView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
 
-                        // Seek Scrubber
-                        VStack(spacing: 4) {
-                            SeekBar(
-                                progress: isDraggingSeek ? dragProgress : (player.duration > 0 ? player.currentTime / player.duration : 0),
-                                isDragging: $isDraggingSeek,
-                                onDrag: { dragProgress = $0 },
-                                onCommit: { pVal in
-                                    if player.duration > 0 {
-                                        player.seek(to: pVal * player.duration)
-                                    }
-                                }
-                            )
-                            HStack {
-                                let shownNow = isDraggingSeek ? dragProgress * player.duration : player.currentTime
-                                let remaining = max(0, player.duration - shownNow)
-                                Text(formatTime(shownNow))
-                                Spacer()
-                                Text("-\(formatTime(remaining))")
-                            }
-                            .font(.system(size: 12, weight: .medium).monospacedDigit())
-                            .foregroundColor(p.textMuted)
+                        // Seek Scrubber (isolated on PlaybackClock so 0.25s ticks never redraw cover/backdrop)
+                        FullPlayerSeekSection { targetTime in
+                            player.seek(to: targetTime)
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 12)
@@ -672,7 +633,77 @@ struct FullPlayerView: View {
     }
 }
 
-// MARK: - Synced Lyrics Stage
+// MARK: - Isolated PlaybackClock Observers & Synced Lyrics Stage
+
+private struct MiniPlayerProgressBar: View {
+    @EnvironmentObject private var clock: PlaybackClock
+    let accentColor: Color
+
+    private var progress: Double {
+        guard clock.duration > 0 else { return 0 }
+        return min(1, max(0, clock.currentTime / clock.duration))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let barW = max(0, geo.size.width - 24)
+            Capsule()
+                .fill(accentColor)
+                .frame(width: barW * progress, height: 2)
+                .padding(.horizontal, 12)
+        }
+    }
+}
+
+private struct FullPlayerSeekSection: View {
+    @EnvironmentObject private var clock: PlaybackClock
+    @EnvironmentObject private var theme: ThemeManager
+    let onSeek: (Double) -> Void
+
+    @State private var isDraggingSeek = false
+    @State private var dragProgress: Double = 0
+
+    var body: some View {
+        let p = theme.palette
+        VStack(spacing: 4) {
+            SeekBar(
+                progress: isDraggingSeek ? dragProgress : (clock.duration > 0 ? clock.currentTime / clock.duration : 0),
+                isDragging: $isDraggingSeek,
+                onDrag: { dragProgress = $0 },
+                onCommit: { pVal in
+                    if clock.duration > 0 {
+                        onSeek(pVal * clock.duration)
+                    }
+                }
+            )
+            HStack {
+                let shownNow = isDraggingSeek ? dragProgress * clock.duration : clock.currentTime
+                let remaining = max(0, clock.duration - shownNow)
+                Text(formatTime(shownNow))
+                Spacer()
+                Text("-\(formatTime(remaining))")
+            }
+            .font(.system(size: 12, weight: .medium).monospacedDigit())
+            .foregroundColor(p.textMuted)
+        }
+    }
+}
+
+private struct FullPlayerLyricsContainer: View {
+    @EnvironmentObject private var clock: PlaybackClock
+    let lyrics: LyricsResult?
+    let isLoading: Bool
+    let onSeek: (Double) -> Void
+
+    var body: some View {
+        LyricsStageView(
+            lyrics: lyrics,
+            isLoading: isLoading,
+            currentTime: clock.currentTime,
+            onSeek: onSeek
+        )
+    }
+}
 
 private struct LyricsStageView: View {
     let lyrics: LyricsResult?
@@ -888,7 +919,15 @@ struct QueueSheetView: View {
                         .padding(.horizontal, 20)
                         .padding(.top, 6)
 
-                    if upcoming.isEmpty {
+                    if upcoming.isEmpty && player.isBuildingMix {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(p.accentLight)
+                            Text("L'algorithme ZS prépare la suite…")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(p.accentLight)
+                        }
+                        .padding(.horizontal, 20)
+                    } else if upcoming.isEmpty {
                         Text("Rien à suivre.")
                             .font(.system(size: 14))
                             .foregroundColor(p.textMuted)

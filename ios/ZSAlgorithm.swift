@@ -170,7 +170,7 @@ enum ZSAlgorithm {
     ]
 
     private static let variantRegex: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"\b(slowed|sped ?up|reverb|nightcore|8d|karaoke|instrumental|acapella|a cappella|bass ?boost(ed)?|1 hour|10 hours)\b"#,
+        pattern: #"\b(slowed|sped ?up|spedup|reverb|nightcore|8d|karaoke|instrumental|acapella|a cappella|bass ?boost(ed)?|1 hour|10 hours|lyrics?|paroles|tiktok|tik ?tok|pitched)\b"#,
         options: [.caseInsensitive]
     )
     private static let artistSplitRegex: NSRegularExpression? = try? NSRegularExpression(
@@ -579,7 +579,7 @@ enum ZSAlgorithm {
         var orderedKeys: [String] = []
 
         for (r, list) in radios.enumerated() {
-            let weight: Double = (r == 0) ? 1.0 : (mode == .style ? 0.45 : mode == .balanced ? 0.80 : 0.90)
+            let weight: Double = (r == 0) ? 1.15 : (mode == .style ? 0.60 : mode == .balanced ? 0.78 : 0.90)
             var seenInRadio = Set<String>()
 
             for (rank, t) in list.enumerated() {
