@@ -500,7 +500,7 @@ struct HomeView: View {
                 }
             }
         }
-        if let top = library.topTasteSeed() {
+        if (library.playLog.count >= 3 || library.likes.count >= 2), let top = library.topTasteSeed() {
             let bKey = "\(top.seed.id):\(top.artistName)"
             if force || becauseKey != bKey || becauseYouListenTracks.isEmpty {
                 let mix = await YouTube.buildMix(
@@ -992,8 +992,15 @@ private struct MoodTileCard: View {
     let mood: MoodItem
     let onTap: () -> Void
 
-    @EnvironmentObject private var library: LibraryStore
-    @State private var coverURL: String = ""
+    private static let icons = [
+        "music.note", "flame.fill", "headphones", "sparkles",
+        "guitars.fill", "waveform", "bolt.fill", "moon.stars.fill"
+    ]
+
+    private var tileIcon: String {
+        let sum = mood.title.utf8.reduce(0) { $0 &+ Int($1) }
+        return Self.icons[abs(sum) % Self.icons.count]
+    }
 
     var body: some View {
         let baseColor = Color(hex: mood.colorHex)
@@ -1008,17 +1015,20 @@ private struct MoodTileCard: View {
                         )
                     )
 
-                if !coverURL.isEmpty {
-                    HStack {
+                HStack {
+                    Spacer()
+                    VStack {
                         Spacer()
-                        VStack {
-                            Spacer()
-                            CachedAsyncImage(urlString: sizedThumb(coverURL, px: 200), cornerRadius: 8)
-                                .frame(width: 60, height: 60)
-                                .shadow(color: .black.opacity(0.35), radius: 8, x: -2, y: 4)
-                                .rotationEffect(.degrees(22))
-                                .offset(x: 10, y: 12)
-                        }
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.white.opacity(0.16))
+                            .frame(width: 56, height: 56)
+                            .overlay(
+                                Image(systemName: tileIcon)
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundColor(.white.opacity(0.9))
+                            )
+                            .rotationEffect(.degrees(18))
+                            .offset(x: 8, y: 10)
                     }
                 }
 
@@ -1041,16 +1051,5 @@ private struct MoodTileCard: View {
             )
         }
         .buttonStyle(PressScaleStyle())
-        .task(id: mood.params) {
-            if let hit = library.moodCovers[mood.params] {
-                coverURL = hit
-                return
-            }
-            guard !mood.params.isEmpty else { return }
-            if let url = try? await YouTube.moodCover(params: mood.params), !url.isEmpty {
-                coverURL = url
-                library.cacheMoodCover(params: mood.params, url: url)
-            }
-        }
     }
 }

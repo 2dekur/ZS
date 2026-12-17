@@ -73,6 +73,8 @@ final class PlayerEngine: ObservableObject {
     private var listenedSeconds: Int = 0
     private var resumeAtOnFirstPlay: Double = 0
     private var currentArtworkImage: UIImage?
+    private var loadedTrackId: String?
+    private var rateLimitedUntil: Date?
     private var session = SessionContext()
 
     init(library: LibraryStore) {
@@ -257,7 +259,6 @@ final class PlayerEngine: ObservableObject {
             let added = mix.filter { !existing.contains($0.id) }
             if !added.isEmpty {
                 queue.append(contentsOf: added)
-                if library.preloadNext { prefetchUpcoming(count: 2) }
             }
             return added
         }
@@ -283,6 +284,8 @@ final class PlayerEngine: ObservableObject {
         }
 
         audio.pause()
+        audio.replaceCurrentItem(with: nil)
+        loadedTrackId = nil
         isLoading = autoplay
         isPlaying = false
         streamMeta = nil
@@ -295,7 +298,9 @@ final class PlayerEngine: ObservableObject {
 
         library.recordTrackPlay(track)
         saveSession()
-        topUpRadioIfNeeded()
+        if !isBuildingMix {
+            topUpRadioIfNeeded()
+        }
 
         Task {
             await loadAndPlay(track: track, resumeAt: resumeAt)
@@ -338,9 +343,6 @@ final class PlayerEngine: ObservableObject {
                             self.seek(to: resumeAt)
                         }
                         self.updateLockScreen()
-                        if self.library.preloadNext {
-                            self.prefetchUpcoming(count: 2)
-                        }
                     } else if status == .failed {
                         self.isLoading = false
                         self.isPlaying = false
@@ -351,6 +353,8 @@ final class PlayerEngine: ObservableObject {
                 }
 
             applyLoudnessNormalization(resolved.loudnessDb)
+            loadedTrackId = track.id
+            rateLimitedUntil = nil
             audio.replaceCurrentItem(with: item)
             streamMeta = StreamMeta(
                 requestedQuality: requested,
@@ -368,7 +372,11 @@ final class PlayerEngine: ObservableObject {
             guard current?.id == track.id else { return }
             isLoading = false
             isPlaying = false
-            showToast(error.localizedDescription)
+            let msg = error.localizedDescription
+            if msg.localizedCaseInsensitiveContains("anti-bot") || msg.localizedCaseInsensitiveContains("Connectez-vous") {
+                rateLimitedUntil = Date().addingTimeInterval(30)
+            }
+            showToast(msg)
             updateLockScreen()
         }
     }
@@ -386,7 +394,7 @@ final class PlayerEngine: ObservableObject {
     func togglePlayPause() {
         guard let cur = current else { return }
         Haptics.light()
-        if audio.currentItem == nil {
+        if audio.currentItem == nil || loadedTrackId != cur.id {
             let at = resumeAtOnFirstPlay
             resumeAtOnFirstPlay = 0
             playAt(index, autoplay: true, resumeAt: at)
@@ -693,8 +701,10 @@ final class PlayerEngine: ObservableObject {
                 library.addListeningSeconds(1)
             }
         }
-        if library.preloadNext, duration > 15, seconds > duration * 0.70 {
-            prefetchNextTrack()
+        if library.preloadNext, duration > 15, seconds > duration * 0.75 {
+            if rateLimitedUntil == nil || Date() >= rateLimitedUntil! {
+                prefetchNextTrack()
+            }
         }
     }
 
@@ -735,7 +745,7 @@ final class PlayerEngine: ObservableObject {
             topUpRadioIfNeeded()
             return
         }
-        prefetchUpcoming(count: 2)
+        prefetchUpcoming(count: 1)
     }
 
     private func applySmartShuffle(seed: Track) {
@@ -761,6 +771,7 @@ final class PlayerEngine: ObservableObject {
     }
 
     private func topUpRadioIfNeeded() {
+        guard !isBuildingMix else { return }
         guard let cur = current, library.autoplay, repeatMode == .off else { return }
         guard queue.count - index <= 2 else { return }
         guard !radioLoading, radioSeededId != cur.id else { return }
@@ -777,7 +788,6 @@ final class PlayerEngine: ObservableObject {
             let added = list.filter { !existing.contains($0.id) }
             if !added.isEmpty {
                 queue.append(contentsOf: added)
-                if library.preloadNext { prefetchUpcoming(count: 2) }
             }
         }
     }

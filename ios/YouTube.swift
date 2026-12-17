@@ -380,7 +380,7 @@ enum YouTube {
         return out
     }
 
-    /// Zsound Spotify-grade algorithm: blends the seed's radio with taste-graph picked seeds in parallel, then ranks & spaces artists.
+    /// Zsound Spotify-grade algorithm: blends the seed's radio with at most 1 taste-graph seed (max 2 YouTube next calls total).
     static func buildMix(
         seed: Track,
         profile: ListenerProfile,
@@ -389,7 +389,7 @@ enum YouTube {
         mode: AlgoMode,
         limit: Int = 30
     ) async -> [Track] {
-        let extra = ZSAlgorithm.pickSeeds(current: seed, liked: liked, recent: recent, profile: profile, mode: mode)
+        let extra = Array(ZSAlgorithm.pickSeeds(current: seed, liked: liked, recent: recent, profile: profile, mode: mode).prefix(1))
         let allSeeds = [seed] + extra
         var radios: [[Track]] = await withTaskGroup(of: (Int, [Track]).self) { group in
             for (idx, s) in allSeeds.enumerated() {
@@ -404,8 +404,8 @@ enum YouTube {
             }
             return buckets
         }
-        // 2-hop vibe-anchor expansion: ensure multi-seed collaborative consensus even on cold start.
-        if extra.isEmpty || radios.count < 2, let seedRadio = radios.first {
+        // Cold-start 2-hop vibe-anchor expansion: only when user has no history yet (still <= 2 radio calls total).
+        if extra.isEmpty, let seedRadio = radios.first {
             let seedArtist = ZSAlgorithm.primaryArtist(seed)
             if let peer = seedRadio.first(where: {
                 $0.id != seed.id &&
@@ -630,7 +630,7 @@ enum YouTube {
         var lastStatus: String?
         var lastReason: String?
 
-        // 1. IOS_PRODUCER without stale web visitorData
+        // 1. IOS_PRODUCER without stale web visitorData (fast AAC MP4)
         if let json = try? await fetchPlayer(client: iosProducerClient, videoId: videoId, visitorData: nil) {
             let parsed = parseAudioStream(from: json, userAgent: iosProducerClient.userAgent)
             if let stream = parsed.stream { return stream }
@@ -638,26 +638,9 @@ enum YouTube {
             lastReason = parsed.reason
         }
 
-        // 2. ANDROID_VR with anonymous visitorData
-        let v1 = await ensureVisitor(forceRefresh: false)
-        if let json = try? await fetchPlayer(client: androidVRClient, videoId: videoId, visitorData: v1) {
-            let parsed = parseAudioStream(from: json, userAgent: androidVRClient.userAgent)
-            if let stream = parsed.stream { return stream }
-            lastStatus = parsed.status
-            lastReason = parsed.reason
-        }
-
-        // 3. Refresh visitorData and try VISIONOS
-        let v2 = await ensureVisitor(forceRefresh: true)
-        if let json = try? await fetchPlayer(client: visionOSClient, videoId: videoId, visitorData: v2) {
-            let parsed = parseAudioStream(from: json, userAgent: visionOSClient.userAgent)
-            if let stream = parsed.stream { return stream }
-            lastStatus = parsed.status
-            lastReason = parsed.reason
-        }
-
-        // 4. Retry ANDROID_VR with fresh visitorData
-        if let json = try? await fetchPlayer(client: androidVRClient, videoId: videoId, visitorData: v2) {
+        // 2. Single fallback on ANDROID_VR with cached visitorData (never hammer /player or suggestions)
+        let cachedVisitor = await visitor.get()
+        if let json = try? await fetchPlayer(client: androidVRClient, videoId: videoId, visitorData: cachedVisitor) {
             let parsed = parseAudioStream(from: json, userAgent: androidVRClient.userAgent)
             if let stream = parsed.stream { return stream }
             lastStatus = parsed.status
@@ -665,7 +648,7 @@ enum YouTube {
         }
 
         if lastStatus == "LOGIN_REQUIRED" {
-            throw Failure("YouTube demande une vérification anti-bot sur ce réseau (réessaie dans un instant ou en 4G/5G).")
+            throw Failure("YouTube limite temporairement cette connexion Wi-Fi (anti-bot). Passe en 4G/5G ou réessaie dans quelques minutes.")
         }
         throw Failure("YouTube refuse ce titre : \(lastReason ?? "indisponible")")
     }
