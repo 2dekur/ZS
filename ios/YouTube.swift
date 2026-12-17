@@ -8,6 +8,9 @@ actor VisitorStore {
     func set(_ value: String?) {
         if let value, !value.isEmpty { visitorData = value }
     }
+    func clear() {
+        visitorData = nil
+    }
 }
 
 actor ResponseCache {
@@ -456,10 +459,22 @@ enum YouTube {
         )
     }
 
-    // MARK: - Audio Stream Resolution (from the phone itself)
+    // MARK: - Audio Stream Resolution (from the phone itself, PC-parity multi-client fallback)
 
-    static func resolveAudio(_ videoId: String) async throws -> ResolvedStream {
-        var client: [String: Any] = [
+    private struct PlayerClientConfig {
+        let id: String
+        let name: String
+        let version: String
+        let userAgent: String
+        let fields: [String: Any]
+    }
+
+    private static let iosProducerClient = PlayerClientConfig(
+        id: "92",
+        name: "IOS_PRODUCER",
+        version: "0.147.945",
+        userAgent: producerUserAgent,
+        fields: [
             "clientName": "IOS_PRODUCER",
             "clientVersion": "0.147.945",
             "deviceMake": "Apple",
@@ -469,26 +484,90 @@ enum YouTube {
             "hl": "fr",
             "gl": "FR",
         ]
-        if let v = await visitor.get() {
-            client["visitorData"] = v
+    )
+
+    private static let androidVRClient = PlayerClientConfig(
+        id: "28",
+        name: "ANDROID_VR",
+        version: "1.65.10",
+        userAgent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+        fields: [
+            "clientName": "ANDROID_VR",
+            "clientVersion": "1.65.10",
+            "deviceMake": "Oculus",
+            "deviceModel": "Quest 3",
+            "androidSdkVersion": 32,
+            "osName": "Android",
+            "osVersion": "12L",
+            "hl": "fr",
+            "gl": "FR",
+        ]
+    )
+
+    private static let visionOSClient = PlayerClientConfig(
+        id: "101",
+        name: "VISIONOS",
+        version: "1.02",
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        fields: [
+            "clientName": "VISIONOS",
+            "clientVersion": "1.02",
+            "deviceMake": "Apple",
+            "deviceModel": "RealityDevice17,1",
+            "osName": "visionOS",
+            "osVersion": "26.5.23O471",
+            "hl": "fr",
+            "gl": "FR",
+        ]
+    )
+
+    private static func ensureVisitor(forceRefresh: Bool = false) async -> String? {
+        if forceRefresh {
+            await visitor.clear()
+        } else if let cached = await visitor.get() {
+            return cached
+        }
+        _ = try? await suggestions("a")
+        return await visitor.get()
+    }
+
+    private static func fetchPlayer(
+        client: PlayerClientConfig,
+        videoId: String,
+        visitorData: String?
+    ) async throws -> [String: Any]? {
+        var clientDict = client.fields
+        if let visitorData, !visitorData.isEmpty {
+            clientDict["visitorData"] = visitorData
         }
         let body: [String: Any] = [
-            "context": ["client": client],
+            "context": ["client": clientDict],
             "videoId": videoId,
             "contentCheckOk": true,
             "racyCheckOk": true,
         ]
-        let json = try await post("https://www.youtube.com/youtubei/v1/player", body, [
-            "User-Agent": producerUserAgent,
-            "X-YouTube-Client-Name": "92",
-            "X-YouTube-Client-Version": "0.147.945",
-        ]) as? [String: Any]
+        var headers: [String: String] = [
+            "Origin": "https://www.youtube.com",
+            "User-Agent": client.userAgent,
+            "X-YouTube-Client-Name": client.id,
+            "X-YouTube-Client-Version": client.version,
+        ]
+        if let visitorData, !visitorData.isEmpty {
+            headers["X-Goog-Visitor-Id"] = visitorData
+        }
+        return try await post("https://www.youtube.com/youtubei/v1/player", body, headers) as? [String: Any]
+    }
 
+    private static func parseAudioStream(
+        from json: [String: Any]?,
+        userAgent: String
+    ) -> (stream: ResolvedStream?, status: String?, reason: String?) {
         let playability = json?["playabilityStatus"] as? [String: Any]
         let status = playability?["status"] as? String
+        let reason = (playability?["reason"] as? String) ?? status
+
         guard status == "OK" else {
-            let reason = (playability?["reason"] as? String) ?? status ?? "indisponible"
-            throw Failure("YouTube refuse ce titre : \(reason)")
+            return (nil, status, reason)
         }
 
         let streaming = json?["streamingData"] as? [String: Any]
@@ -511,7 +590,8 @@ enum YouTube {
                 kbps: kbps > 0 ? kbps : (itag == 139 ? 48 : itag == 141 ? 256 : 128),
                 sampleRate: sampleRate,
                 contentLength: length,
-                isHLS: false
+                isHLS: false,
+                userAgent: userAgent
             )
         }
 
@@ -523,12 +603,13 @@ enum YouTube {
                 kbps: 128,
                 sampleRate: 44100,
                 contentLength: 0,
-                isHLS: true
+                isHLS: true,
+                userAgent: userAgent
             ))
         }
 
         guard !formats.isEmpty else {
-            throw Failure("Pas de flux AAC compatible pour ce titre")
+            return (nil, status, "Pas de flux AAC compatible pour ce titre")
         }
 
         let audioConfig = (json?["playerConfig"] as? [String: Any])?["audioConfig"] as? [String: Any]
@@ -542,7 +623,51 @@ enum YouTube {
             return Date(timeIntervalSince1970: ts)
         }.min() ?? Date().addingTimeInterval(4 * 3600)
 
-        return ResolvedStream(formats: formats, loudnessDb: loudnessDb, expiresAt: exp.addingTimeInterval(-600))
+        return (ResolvedStream(formats: formats, loudnessDb: loudnessDb, expiresAt: exp.addingTimeInterval(-600)), status, nil)
+    }
+
+    static func resolveAudio(_ videoId: String) async throws -> ResolvedStream {
+        var lastStatus: String?
+        var lastReason: String?
+
+        // 1. IOS_PRODUCER without stale web visitorData
+        if let json = try? await fetchPlayer(client: iosProducerClient, videoId: videoId, visitorData: nil) {
+            let parsed = parseAudioStream(from: json, userAgent: iosProducerClient.userAgent)
+            if let stream = parsed.stream { return stream }
+            lastStatus = parsed.status
+            lastReason = parsed.reason
+        }
+
+        // 2. ANDROID_VR with anonymous visitorData
+        let v1 = await ensureVisitor(forceRefresh: false)
+        if let json = try? await fetchPlayer(client: androidVRClient, videoId: videoId, visitorData: v1) {
+            let parsed = parseAudioStream(from: json, userAgent: androidVRClient.userAgent)
+            if let stream = parsed.stream { return stream }
+            lastStatus = parsed.status
+            lastReason = parsed.reason
+        }
+
+        // 3. Refresh visitorData and try VISIONOS
+        let v2 = await ensureVisitor(forceRefresh: true)
+        if let json = try? await fetchPlayer(client: visionOSClient, videoId: videoId, visitorData: v2) {
+            let parsed = parseAudioStream(from: json, userAgent: visionOSClient.userAgent)
+            if let stream = parsed.stream { return stream }
+            lastStatus = parsed.status
+            lastReason = parsed.reason
+        }
+
+        // 4. Retry ANDROID_VR with fresh visitorData
+        if let json = try? await fetchPlayer(client: androidVRClient, videoId: videoId, visitorData: v2) {
+            let parsed = parseAudioStream(from: json, userAgent: androidVRClient.userAgent)
+            if let stream = parsed.stream { return stream }
+            lastStatus = parsed.status
+            lastReason = parsed.reason
+        }
+
+        if lastStatus == "LOGIN_REQUIRED" {
+            throw Failure("YouTube demande une vérification anti-bot sur ce réseau (réessaie dans un instant ou en 4G/5G).")
+        }
+        throw Failure("YouTube refuse ce titre : \(lastReason ?? "indisponible")")
     }
 
     static func audioURL(_ id: String) async throws -> URL {

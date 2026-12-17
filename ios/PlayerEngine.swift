@@ -321,7 +321,8 @@ final class PlayerEngine: ObservableObject {
             }
 
             try AVAudioSession.sharedInstance().setActive(true)
-            let asset = AVURLAsset(url: format.url, options: [AVURLAssetHTTPUserAgentKey: YouTube.producerUserAgent])
+            let ua = format.userAgent.isEmpty ? YouTube.producerUserAgent : format.userAgent
+            let asset = AVURLAsset(url: format.url, options: [AVURLAssetHTTPUserAgentKey: ua])
             let item = AVPlayerItem(asset: asset)
             if track.seconds > 0 {
                 item.forwardPlaybackEndTime = CMTime(seconds: Double(track.seconds) + 1.0, preferredTimescale: 1000)

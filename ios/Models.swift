@@ -210,6 +210,27 @@ struct AudioFormat: Hashable, Sendable {
     let sampleRate: Int
     let contentLength: Int64
     let isHLS: Bool
+    let userAgent: String
+
+    init(
+        itag: Int,
+        url: URL,
+        codec: String,
+        kbps: Int,
+        sampleRate: Int,
+        contentLength: Int64,
+        isHLS: Bool,
+        userAgent: String = ""
+    ) {
+        self.itag = itag
+        self.url = url
+        self.codec = codec
+        self.kbps = kbps
+        self.sampleRate = sampleRate
+        self.contentLength = contentLength
+        self.isHLS = isHLS
+        self.userAgent = userAgent
+    }
 }
 
 struct ResolvedStream: Hashable, Sendable {

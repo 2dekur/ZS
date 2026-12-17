@@ -378,9 +378,10 @@ struct CachedAsyncImage: View {
 
     @EnvironmentObject private var theme: ThemeManager
     @State private var image: UIImage?
+    @State private var loadedURL: String = ""
 
     var body: some View {
-        let resolved = image ?? ImageLoader.cachedSync(urlString)
+        let resolved = (loadedURL == urlString ? image : nil) ?? ImageLoader.cachedSync(urlString)
         Color.clear
             .overlay(
                 ZStack {
@@ -400,12 +401,17 @@ struct CachedAsyncImage: View {
             .clipShape(RoundedRectangle(cornerRadius: isCircle ? 9999 : cornerRadius, style: .continuous))
             .task(id: urlString) {
                 if let hit = ImageLoader.cachedSync(urlString) {
-                    if image == nil { image = hit }
+                    image = hit
+                    loadedURL = urlString
                     return
                 }
                 image = nil
+                loadedURL = ""
                 let loaded = await ImageLoader.shared.load(urlString)
-                if !Task.isCancelled { image = loaded }
+                if !Task.isCancelled {
+                    image = loaded
+                    loadedURL = urlString
+                }
             }
     }
 }
