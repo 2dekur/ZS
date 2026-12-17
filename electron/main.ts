@@ -208,23 +208,53 @@ let lastQuality: Quality = 'zs'
 // Sources YouTube refused for a song ("<id> <client>") and until when: its other source plays meanwhile.
 const refused = new Map<string, number>()
 const sourceOf = (id: string, f: AudioFormat) => `${id} ${f.headers['User-Agent'] ?? ''}`
+function refusedUasFor(id: string): Set<string> {
+  const now = Date.now()
+  const out = new Set<string>()
+  const prefix = `${id} `
+  for (const [k, exp] of refused) {
+    if (!k.startsWith(prefix)) continue
+    if (exp < now) refused.delete(k)
+    else out.add(k.slice(prefix.length))
+  }
+  return out
+}
 function refuse(id: string, f: AudioFormat) {
   refused.set(sourceOf(id, f), Date.now() + 600_000)
   if (refused.size > 200) refused.delete(refused.keys().next().value!)
   logError('stream', `${id}:${f.itag} refused by YouTube: trying its other source`)
   sendTo(mainWindow, 'stream:refused', id)
 }
-async function resolveUsable(id: string, force = false): Promise<Resolved | null> {
-  const r = await resolve(id, { force })
-  const formats = r?.formats.filter((f) => (refused.get(sourceOf(id, f)) ?? 0) < Date.now()) ?? []
+const isOpusFormat = (f: AudioFormat) => /opus/i.test(f.codec) || /webm/i.test(f.mime)
+async function resolveUsable(id: string, force = false, wantOpus = false): Promise<Resolved | null> {
+  let r = await resolve(id, { force })
+  let formats = r?.formats.filter((f) => (refused.get(sourceOf(id, f)) ?? 0) < Date.now()) ?? []
+  const skipUas = refusedUasFor(id)
+  if (skipUas.size && (!formats.length || (wantOpus && !formats.some(isOpusFormat)))) {
+    const fresh = await resolve(id, { force: true, skipUas })
+    if (fresh?.formats.length) {
+      r = fresh
+      formats = fresh.formats.filter((f) => (refused.get(sourceOf(id, f)) ?? 0) < Date.now())
+    }
+  }
+  if (!formats.length && r?.formats.length) {
+    // Never lock out a track permanently: clear expired/blocked state and fall back cleanly.
+    const prefix = `${id} `
+    for (const k of [...refused.keys()]) if (k.startsWith(prefix)) refused.delete(k)
+    formats = r.formats
+  }
   return r && formats.length ? { ...r, formats } : null
 }
 // The file each player element is reading, by its address: the rest of it can never come from another file.
 const reading = new Map<string, number>()
+function markReading(url: string, itag: number) {
+  reading.set(url, itag)
+  if (reading.size > 50) reading.delete(reading.keys().next().value!)
+}
 
 async function bufferStream(id: string, whole: boolean) {
   if (offline.has(id)) return
-  const r = await resolveUsable(id)
+  const r = await resolveUsable(id, false, lastQuality === 'zs')
   const f = r && pick(r, lastQuality)
   if (f) (whole ? zsbuf.fill : zsbuf.warm)(`${id}:${f.itag}`, f)
 }
@@ -242,22 +272,23 @@ async function handleAudio(req: Request, trackQuality = true): Promise<Response>
   if (trackQuality) lastQuality = q
   if (offline.has(id)) return offline.serve(id, req.headers.get('range'))
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await resolveUsable(id, attempt > 0)
+    const r = await resolveUsable(id, attempt > 0, q === 'zs')
     const f = r && pick(r, q)
     if (!f) {
       logError('stream', `${id} no stream found (${q}), try ${attempt + 1}`)
       return new Response('stream unavailable', { status: 502 })
     }
-    if (u.searchParams.has('n')) {
-      if ((reading.get(req.url) ?? f.itag) !== f.itag) return new Response('another file now: load it again', { status: 502 })
-      reading.set(req.url, f.itag)
-      if (reading.size > 50) reading.delete(reading.keys().next().value!)
+    if (u.searchParams.has('n') && (reading.get(req.url) ?? f.itag) !== f.itag) {
+      return new Response('another file now: load it again', { status: 502 })
     }
     if (attempt === 0) {
       const key = `${id}:${f.itag}`
       zsbuf.fill(key, f)
       const fromMemory = zsbuf.serve(key, f, req.headers.get('range'))
-      if (fromMemory) return fromMemory
+      if (fromMemory) {
+        if (u.searchParams.has('n')) markReading(req.url, f.itag)
+        return fromMemory
+      }
     }
     const headers = new Headers(f.headers)
     const range = req.headers.get('range')
@@ -268,6 +299,7 @@ async function handleAudio(req: Request, trackQuality = true): Promise<Response>
       else refuse(id, f)
       continue
     }
+    if (res.ok && u.searchParams.has('n')) markReading(req.url, f.itag)
     const out = new Headers({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' })
     for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
       const v = res.headers.get(k)
@@ -727,8 +759,9 @@ ipcMain.handle('stream:stats', () => zsbuf.stats())
 ipcMain.handle('stream:info', async (_e, id, q) => {
   if (local.has(asId(id))) return local.meta(id)
   if (offline.has(asId(id))) return offline.meta(id)
-  const quality = asQuality(q, asId(id))
-  const r = await resolveUsable(asId(id))
+  const vid = asId(id)
+  const quality = asQuality(q, vid)
+  const r = await resolveUsable(vid, false, quality === 'zs')
   const f = r && pick(r, quality)
   return r && f ? describe(r, f, quality) : null
 })

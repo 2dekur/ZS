@@ -29,17 +29,18 @@ const PREFS: Record<Exclude<Quality, 'zs'>, { itags: number[]; targetKbps: numbe
 
 const isOpus = (f: AudioFormat) => /opus/i.test(f.codec) || /webm/i.test(f.mime)
 
-// ZS Quality only exists on ZS Engine streams with an Opus source; anything else is the High tier.
-function zsAvailable(r: Resolved) {
-  return r.engine === 'zs' && r.formats.some(isOpus)
-}
-
 export function pick(r: Resolved, q: Quality): AudioFormat | null {
   if (!r.formats.length) return null
-  if (q === 'zs' && zsAvailable(r)) {
-    return r.formats.filter(isOpus).reduce((a, b) => (b.kbps > a.kbps ? b : a))
+  if (q === 'zs') {
+    const itag774 = r.formats.find((f) => f.itag === 774)
+    if (itag774) return itag774
+    const itag141 = r.formats.find((f) => f.itag === 141)
+    if (itag141) return itag141
+    const opus = r.formats.filter(isOpus)
+    if (opus.length) return opus.reduce((a, b) => (b.kbps > a.kbps ? b : a))
+    return r.formats.reduce((a, b) => (b.kbps !== a.kbps ? (b.kbps > a.kbps ? b : a) : b.sampleRate > a.sampleRate ? b : a))
   }
-  const tier = PREFS[q === 'zs' ? 'high' : q]
+  const tier = PREFS[q]
   for (const itag of tier.itags) {
     const f = r.formats.find((x) => x.itag === itag)
     if (f) return f
@@ -49,7 +50,7 @@ export function pick(r: Resolved, q: Quality): AudioFormat | null {
 
 export function describe(r: Resolved, f: AudioFormat, requested: Quality): StreamMeta {
   return {
-    quality: requested === 'zs' && !zsAvailable(r) ? 'high' : requested,
+    quality: requested,
     codec: f.codec,
     kbps: f.kbps,
     sampleRate: f.sampleRate,

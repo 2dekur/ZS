@@ -16,16 +16,17 @@ assert.equal(itag(zs, 'high'), 140)
 assert.equal(itag(zs, 'zs'), 251)
 assert.equal(itag({ ...zs, formats: [...all, fmt(774, 'Opus', 256)] }, 'zs'), 774)
 
-// ZS Quality is exclusive to the ZS Engine: fallback streams play and report High.
-assert.equal(itag(fb, 'zs'), 140)
-assert.equal(describe(fb, pick(fb, 'zs')!, 'zs').quality, 'high')
+// ZS Quality applies to every song (774 > 141 > best Opus > best AAC), keeping 'zs' on fallback and AAC-only streams.
+assert.equal(itag(fb, 'zs'), 251)
+assert.equal(describe(fb, pick(fb, 'zs')!, 'zs').quality, 'zs')
 assert.equal(describe(zs, pick(zs, 'zs')!, 'zs').quality, 'zs')
 assert.deepEqual(describe(zs, pick(zs, 'zs')!, 'zs'), { quality: 'zs', codec: 'Opus', kbps: 139, sampleRate: 48000, loudnessDb: 4, engine: 'zs', itag: 251 })
+assert.equal(itag({ ...zs, formats: [...all, fmt(141, 'AAC', 256)] }, 'zs'), 141)
 
-// ZS Engine with only AAC (e.g. iOS client) has no Opus: ZS falls back to High honestly.
+// ZS Engine with only AAC still picks the best bitrate and stays on ZS Quality.
 const aacOnly = { ...zs, formats: [fmt(139, 'AAC', 49), fmt(140, 'AAC', 130)] }
 assert.equal(itag(aacOnly, 'zs'), 140)
-assert.equal(describe(aacOnly, pick(aacOnly, 'zs')!, 'zs').quality, 'high')
+assert.equal(describe(aacOnly, pick(aacOnly, 'zs')!, 'zs').quality, 'zs')
 
 // Missing preferred itags: nearest bitrate wins, never null.
 assert.equal(itag(aacOnly, 'low'), 139)

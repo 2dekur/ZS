@@ -10,7 +10,7 @@ import { loudnessOf } from './edges'
 // Graph: deck.el → source → level (per-track loudness) → fade → compLow → compHigh → dry → out
 //                                                                               ↘ preamp → EQ → wet → out
 // `gain`: the song's volume level, fixed when it starts (a level that changed mid-song would be heard).
-interface Deck { el: HTMLAudioElement; level: GainNode; fade: GainNode; id: string | null; quality: string; gain: number; seekCleanup?: () => void }
+interface Deck { el: HTMLAudioElement; level: GainNode; fade: GainNode; id: string | null; requested: string; quality: string; gain: number; seekCleanup?: () => void }
 
 const FORWARDED = ['timeupdate', 'progress', 'durationchange', 'emptied', 'playing', 'waiting', 'ended', 'error', 'loadedmetadata', 'pause', 'seeked'] as const
 
@@ -114,7 +114,7 @@ function graph(): AudioContext {
     c.createMediaElementSource(el).connect(level)
     level.connect(fade)
     fade.connect(compLow)
-    return { el, level, fade, id: null, quality: '', gain: 1 }
+    return { el, level, fade, id: null, requested: '', quality: '', gain: 1 }
   })
   compLow.connect(compHigh)
   compHigh.connect(hpOut)
@@ -297,7 +297,8 @@ function prepareDeck(d: Deck, videoId: string, quality: string, startAt: number)
   d.seekCleanup?.()
   d.seekCleanup = undefined
   d.id = videoId
-  d.quality = quality
+  d.requested = quality
+  d.quality = quality === 'auto' ? 'zs' : quality
   d.gain = levelFor(videoId)
   if (ctx) d.level.gain.value = levelOf(d)
   const token = ++loads
@@ -347,7 +348,7 @@ export function arm(videoId: string, quality: string) {
 
 /** A non-playing deck already holding this track (armed next, or the one just left). */
 function deckOf(videoId: string, quality?: string): number | null {
-  const i = decks.findIndex((d, k) => k !== active && d.id === videoId && (!quality || d.quality === quality) && d.el.src)
+  const i = decks.findIndex((d, k) => k !== active && d.id === videoId && (!quality || d.requested === quality) && d.el.src)
   return i < 0 ? null : i
 }
 /** Empties the waiting decks that hold this song: what they were reading stopped. */

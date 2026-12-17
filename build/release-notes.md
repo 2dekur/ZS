@@ -1,11 +1,8 @@
-Lecteur audio plus fiable, transitions sans coupure et interface optimisée
+Petite mise à jour de la 0.1.8 — ZS Quality universelle et compatibilité de lecture restaurée
 
-Correctifs lecteur & audio
-- Repli automatique sur l'autre source YouTube en cas de refus HTTP 403/410 en cours de morceau (évite les coupures silencieuses et blocages en chargement), avec anti-boucle en cas d'échec double
-- Fondu enchaîné (crossfade) et enchaînement de platines fiabilisés : annulation propre des courbes Web Audio, reprise de position exacte et retour arrière propre en cas d'erreur de lecture
-- Clips vidéo : synchronisation immédiate lors du déplacement sur la barre de progression et secours vidéo `ANDROID_VR` si les autres sources refusent
+Correctifs
+- Compatibilité `IOS_PRODUCER` restaurée (sans `visitorData` croisé) et secours automatique vers `ANDROID_VR` en Opus 48 kHz dès qu'une source est refusée (HTTP 403)
+- Correction du suivi `reading` et du cache de platines (`handoff` / `engine.has`) en mode Automatique, plus retour au streaming HTTP 206 strict dans le buffer RAM
 
-Fluidité, stabilité & réseau
-- Barre de progression fluide à 60 FPS, fermeture du menu « Plus » via Échap et préreglage de vitesse rapide `1.15×`
-- Déduplication des requêtes de session YouTube, timeouts réseau sur tous les téléchargements/pochettes, écriture atomique de l'index local et protection complète du buffer RAM et des flux annulés
-- Limitation des caches en mémoire (pochettes avec libération des blobs, traductions, pages artistes/albums) et boutons « Réessayer » sur l'accueil, les artistes et les collections
+ZS Quality améliorée
+- `ZS Quality` reste actif sur 100 % des titres (plus de rétrogradation silencieuse en « Haute ») avec priorité au meilleur débit disponible : `774` (Opus 256 kbps) › `141` (AAC 256 kbps) › meilleur Opus 48 kHz › meilleur format disponible, tout en conservant `ZS Loudness`, `R128` et `ZS Guard`

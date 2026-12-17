@@ -233,13 +233,12 @@ export function serve(key: string, f: AudioFormat, rangeHeader: string | null): 
     },
   })
 
-  const fullRange = rangeHeader === null && start === 0 && end === e.size - 1
   return new Response(body, {
-    status: fullRange ? 200 : 206,
+    status: 206,
     headers: {
       'Content-Type': e.mime,
       'Content-Length': String(end - start + 1),
-      ...(fullRange ? {} : { 'Content-Range': `bytes ${start}-${end}/${e.size}` }),
+      'Content-Range': `bytes ${start}-${end}/${e.size}`,
       'Accept-Ranges': 'bytes',
       'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-store',
