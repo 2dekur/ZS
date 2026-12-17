@@ -65,7 +65,7 @@ export const setTroubleLog = (fn: (what: string) => void) => { onTrouble = fn }
 
 /** Finds a new address for the same file. Some addresses serve the first seconds, then refuse the rest (HTTP 403)
     however often they are asked: the song used to stay loading there. */
-let freshAddress = async (_key: string, _attempt: number): Promise<AudioFormat | null> => null
+let freshAddress = async (_key: string): Promise<AudioFormat | null> => null
 export const setFreshAddress = (fn: typeof freshAddress) => { freshAddress = fn }
 
 async function* fetchBytes(url: string, headers: Record<string, string>, strict: boolean) {
@@ -97,7 +97,7 @@ async function run(e: Entry, key: string) {
   const t0 = Date.now()
   const b0 = e.received
   let retries = 0
-  let renewals = 0
+  let renewed = false
   try {
     while (e.received < Math.min(e.limit, e.size)) {
       const end = Math.min(e.limit, e.size) - 1
@@ -114,10 +114,9 @@ async function run(e: Entry, key: string) {
         retries++
         onTrouble(`${key} ${(err as Error).message}, try ${retries}: ${e.received >> 10} of ${e.size >> 10} KB after ${Date.now() - t0} ms`)
         if (/^HTTP (403|410)$/.test((err as Error).message)) {
-          // 1: a new address. 2: one from a new YouTube session. 3: refused for good (the app picks another source).
-          let f: AudioFormat | null = null
-          while (renewals < 3 && f?.size !== e.size) f = await freshAddress(key, ++renewals)
+          const f = renewed ? null : await freshAddress(key)
           if (f?.size !== e.size) throw err // refused again, or another file: its bytes would not follow on
+          renewed = true
           e.url = f.url
           e.headers = f.headers
         }
@@ -186,14 +185,12 @@ export function serve(key: string, f: AudioFormat, rangeHeader: string | null): 
   let pos = start
   e.readers++
   let released = false
-  let cancelled = false
-  let waiter: (() => void) | null = null
   const release = () => { if (!released) { released = true; e.readers--; e.lastUsed = Date.now() } }
 
   const body = new ReadableStream<Uint8Array>({
     async pull(ctrl) {
       try {
-        while (pos <= end && !cancelled) {
+        while (pos <= end) {
           if (pos < e.received) {
             const stop = Math.min(e.received, end + 1, pos + 256 * 1024)
             ctrl.enqueue(new Uint8Array(e.data.subarray(pos, stop)))
@@ -201,36 +198,23 @@ export function serve(key: string, f: AudioFormat, rangeHeader: string | null): 
             return
           }
           if (e.error || (!e.task && e.received < e.size)) {
-            if (e.error && /^HTTP (403|410)$/.test(e.error.message)) throw e.error
             // Download stopped early: finish this response straight from the network.
             for await (const value of fetchBytes(e.url, { ...e.headers, Range: `bytes=${pos}-${end}` }, false)) {
-              if (cancelled) return
               ctrl.enqueue(value)
               pos += value.byteLength
             }
             break
           }
-          await new Promise<void>((r) => {
-            waiter = r
-            e.waiters.add(r)
-          })
-          waiter = null
+          await new Promise<void>((r) => e.waiters.add(r))
         }
         release()
-        if (!cancelled) ctrl.close()
+        ctrl.close()
       } catch (err) {
         release()
-        if (!cancelled) ctrl.error(err)
+        ctrl.error(err)
       }
     },
-    cancel() {
-      cancelled = true
-      if (waiter) {
-        e.waiters.delete(waiter)
-        waiter = null
-      }
-      release()
-    },
+    cancel() { release() },
   })
 
   return new Response(body, {

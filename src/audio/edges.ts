@@ -49,8 +49,6 @@ function remember(id: string, m: { lufs: number; peakDb: number }) {
 
 /** Starts measuring a song (playing or next: served from ZS Buffer in RAM, no extra download): where its sound
  *  starts and ends, and how loud it is. Decoded once at 16 kHz stereo (~25 MB for 3 min, freed right after). */
-let decodeCtx: OfflineAudioContext | null = null
-
 export function analyze(id: string, quality: string): Promise<void> {
   if (done.has(id)) return Promise.resolve()
   const running = pending.get(id)
@@ -58,15 +56,13 @@ export function analyze(id: string, quality: string): Promise<void> {
   const job = fetch(`zsa://stream/${id}?q=${quality}`)
     .then(async (res) => {
       if (!res.ok) return null
-      decodeCtx ??= new OfflineAudioContext(2, 1, 16000)
-      const audio = await decodeCtx.decodeAudioData(await res.arrayBuffer())
+      const audio = await new OfflineAudioContext(2, 16000, 16000).decodeAudioData(await res.arrayBuffer())
       const channels = Array.from({ length: Math.min(2, audio.numberOfChannels) }, (_, c) => audio.getChannelData(c))
       if (!loud[id]) { const m = measure(channels, audio.sampleRate); if (m) remember(id, m) }
       return edgesFromSamples(channels[0], audio.sampleRate)
     })
     .catch(() => null)
     .then((e) => {
-      if (!e) return
       done.set(id, e)
       if (done.size > 30) done.delete(done.keys().next().value!)
     })

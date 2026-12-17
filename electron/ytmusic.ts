@@ -64,18 +64,13 @@ export function locale() {
 }
 
 // YouTube's anonymous session id: the ZS Engine needs it to pass the bot check.
-let visitorInflight: Promise<string | null> | null = null
 export async function ensureVisitor(): Promise<string | null> {
-  if (visitorData) return visitorData
-  visitorInflight ??= call('music/get_search_suggestions', { input: 'a' })
-    .then(() => visitorData, () => visitorData)
-    .finally(() => { visitorInflight = null })
-  return visitorInflight
+  if (!visitorData) await call('music/get_search_suggestions', { input: 'a' }).catch(() => null)
+  return visitorData
 }
 
 export async function refreshVisitor(): Promise<string | null> {
   visitorData = null
-  visitorInflight = null
   return ensureVisitor()
 }
 
@@ -88,7 +83,6 @@ async function call(endpoint: string, body: object, query = ''): Promise<any> {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36',
     },
     body: JSON.stringify({ context: { client }, ...body }),
-    signal: AbortSignal.timeout(12_000),
   })
   if (!res.ok) throw new Error(`InnerTube ${endpoint} HTTP ${res.status}`)
   const j: any = await res.json()

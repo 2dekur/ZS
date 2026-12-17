@@ -31,11 +31,7 @@ export function initLocal(userData: string) {
   try { index = { folders: [], tracks: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) } } catch { /* first run */ }
 }
 
-const save = () => {
-  const tmp = `${file}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(index))
-  fs.renameSync(tmp, file)
-}
+const save = () => fs.writeFileSync(file, JSON.stringify(index))
 // hasOwn, not `in`: "constructor" is a valid 11-character id and would match the prototype.
 export const has = (id: string) => typeof id === 'string' && Object.hasOwn(index.tracks, id)
 export const folders = () => index.folders
@@ -151,11 +147,9 @@ export async function removeFolder(dir: string) {
 /** Plays straight from disk, seekable (Range). */
 export function serve(id: string, rangeHeader: string | null): Response {
   const t = index.tracks[id]
-  if (!t) return new Response('file not found', { status: 404 })
   let size = 0
   try { size = fs.statSync(t.path).size } catch { return new Response('file not found', { status: 404 }) }
   const [start, end] = parseRange(rangeHeader, size)
-  if (!size || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
   const body = Readable.toWeb(fs.createReadStream(t.path, { start, end })) as ReadableStream
   return new Response(body, {
     status: 206,

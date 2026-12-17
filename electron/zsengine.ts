@@ -108,54 +108,25 @@ function expiryOf(formats: { url: string }[]): number {
   return (exps.length ? Math.min(...exps) : now + 5 * 3600_000) - 10 * 60_000
 }
 
-async function resolveFresh(videoId: string, skipUas?: ReadonlySet<string>): Promise<Resolved | null> {
-  let gotHttp = false
-  const askPlayer = async (c: Client, v: string | null) => {
-    try {
-      const j = await player(c, videoId, v)
-      gotHttp = true
-      return j
-    } catch (e) {
-      if (/HTTP \d+/.test(String((e as Error)?.message))) gotHttp = true
-      return null
-    }
-  }
-  const canUse = (c: Client) => !skipUas?.has(ua(c))
-  const wantVis = canUse(VISIONOS)
-  const wantIos = canUse(IOS_PRODUCER)
-  let visitor = wantVis || canUse(ANDROID_VR) ? await ensureVisitor().catch(() => null) : null
-  // IOS_PRODUCER works best without WEB_REMIX visitorData (matches 0.1.71).
-  let [vj, ij] = await Promise.all([
-    wantVis ? askPlayer(VISIONOS, visitor) : Promise.resolve(null),
-    wantIos ? askPlayer(IOS_PRODUCER, null) : Promise.resolve(null),
-  ])
-  if (vj?.playabilityStatus?.status === 'LOGIN_REQUIRED' && wantVis) {
+async function resolveFresh(videoId: string): Promise<Resolved | null> {
+  let visitor = await ensureVisitor().catch(() => null)
+  const [vis, ios] = await Promise.allSettled([player(VISIONOS, videoId, visitor), player(IOS_PRODUCER, videoId)])
+  let vj = vis.status === 'fulfilled' ? vis.value : null
+  const ij = ios.status === 'fulfilled' ? ios.value : null
+  if (vj?.playabilityStatus?.status === 'LOGIN_REQUIRED') {
     visitor = await refreshVisitor().catch(() => null)
-    vj = await askPlayer(VISIONOS, visitor)
+    vj = await player(VISIONOS, videoId, visitor).catch(() => null)
   }
   let visF = playable(vj) ? parseFormats(vj, ua(VISIONOS)) : []
-  let vrF: AudioFormat[] = []
-  let triedVr = false
-  const hasOpus = (fs: AudioFormat[]) => fs.some((f) => /opus/i.test(f.codec) || /webm/i.test(f.mime))
-  if ((!visF.length || !hasOpus(visF)) && canUse(ANDROID_VR)) {
-    triedVr = true
-    const vr = await askPlayer(ANDROID_VR, visitor)
-    if (playable(vr)) vrF = parseFormats(vr, ua(ANDROID_VR))
+  if (!visF.length) {
+    const vr = await player(ANDROID_VR, videoId, visitor).catch(() => null)
+    if (playable(vr)) visF = parseFormats(vr, ua(ANDROID_VR))
   }
-  const primaryVis = visF.length && hasOpus(visF) ? visF : vrF.length ? vrF : visF
   const iosF = playable(ij) ? parseFormats(ij, ua(IOS_PRODUCER)) : []
-  if (!iosF.length && primaryVis.length && !triedVr && canUse(ANDROID_VR)) {
-    const vr = await askPlayer(ANDROID_VR, visitor)
-    if (playable(vr)) vrF = parseFormats(vr, ua(ANDROID_VR))
-  }
-  const backupF = iosF.length ? iosF : primaryVis === vrF ? visF : vrF
-  // Opus from one client, AAC from the other: when YouTube refuses one, the other still plays.
-  const formats = [...primaryVis.filter((f) => !backupF.some((i) => i.itag === f.itag)), ...backupF]
+  const formats = [...visF, ...iosF.filter((f) => !visF.some((v) => v.itag === f.itag))]
   const loudnessDb = num(ij?.playerConfig?.audioConfig?.loudnessDb) ?? num(vj?.playerConfig?.audioConfig?.loudnessDb)
   if (formats.length) return { formats, loudnessDb, expires: expiryOf(formats), engine: 'zs' }
 
-  // Do not spawn yt-dlp when the PC has no network connection.
-  if (!gotHttp) return null
   const fb = await fallbackFormats(videoId)
   if (fb?.length) return { formats: fb, loudnessDb, expires: expiryOf(fb), engine: 'fallback' }
   return null
@@ -181,7 +152,7 @@ export async function resolveVideo(id: string, force = false): Promise<VideoForm
     if (!formats.length) throw new Error('no video format')
     return formats
   }
-  const formats = await Promise.any([ask(VISIONOS), ask(IOS_PRODUCER), ask(ANDROID_VR)]).catch(() => [])
+  const formats = await Promise.any([ask(VISIONOS), ask(IOS_PRODUCER)]).catch(() => [])
   if (formats.length) videoCache.set(id, { formats, expires: expiryOf(formats) })
   if (videoCache.size > 50) videoCache.delete(videoCache.keys().next().value!)
   return formats
@@ -225,18 +196,11 @@ function scheduleSave() {
   saveTimer.unref?.()
 }
 
-export function resolve(videoId: string, opts: { force?: boolean; skipUas?: ReadonlySet<string> } = {}): Promise<Resolved | null> {
-  const skip = opts.skipUas
-  if (skip?.size) {
-    return resolveFresh(videoId, skip).catch((e) => {
-      console.error('[zs-engine]', videoId, (e as Error).message)
-      return null
-    })
-  }
+export function resolve(videoId: string, opts: { force?: boolean } = {}): Promise<Resolved | null> {
   const hit = cache.get(videoId)
   if (!opts.force && hit && hit.expires > Date.now()) return Promise.resolve(hit)
   const running = inflight.get(videoId)
-  if (!opts.force && running) return running
+  if (running) return running
   const p = resolveFresh(videoId)
     .then((r) => {
       if (r) { remember(videoId, r); scheduleSave() } else cache.delete(videoId)
@@ -246,9 +210,7 @@ export function resolve(videoId: string, opts: { force?: boolean; skipUas?: Read
       console.error('[zs-engine]', videoId, (e as Error).message)
       return null
     })
-    .finally(() => {
-      if (inflight.get(videoId) === p) inflight.delete(videoId)
-    })
+    .finally(() => inflight.delete(videoId))
   inflight.set(videoId, p)
   return p
 }

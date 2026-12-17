@@ -61,7 +61,6 @@ function detectLang(id: string, text: string): Promise<string | null> {
   if (!hit) {
     hit = translateChunk(text.slice(0, 400), 'en').then((r) => r.from.split('-')[0].toLowerCase() || null).catch(() => null)
     langCache.set(id, hit)
-    if (langCache.size > 300) langCache.delete(langCache.keys().next().value!)
   }
   return hit
 }
@@ -166,6 +165,5 @@ export function translate(lines: unknown, to: unknown): Promise<string[] | null>
     }
   })()
   tcache.set(key, hit)
-  if (tcache.size > 150) tcache.delete(tcache.keys().next().value!)
   return hit
 }

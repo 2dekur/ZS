@@ -186,26 +186,6 @@ try {
     return false`)
   check('network back: plays again by itself', resumed)
 
-  // YouTube refuses a song past its first seconds: it goes on from its other source, where it was.
-  const refused = await ev(`
-    document.querySelectorAll('aside .nav-item')[1].click(); await __s.sleep(300)
-    const input = document.querySelector('main input')
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Stromae')
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    for (let i = 0; i < 80 && !/Stromae/i.test(document.querySelector('main .track-row')?.innerText ?? ''); i++) await __s.sleep(100)
-    await __s.sleep(4000) // the first seconds of the songs on screen get fetched
-    await window.zsound.testRefuse(true)
-    const row = [...document.querySelectorAll('main .track-row')][3], name = () => document.querySelector('.player-bar')?.innerText.split(String.fromCharCode(10))[0]
-    row.click()
-    const deck = () => [...window.__decks].find((d) => !d.paused && d.currentTime > 0.5)
-    for (let i = 0; i < 80 && !deck(); i++) await __s.sleep(100)
-    const title = name(), first = __s.label(), t0 = performance.now()
-    let max = 0
-    for (let i = 0; i < 350 && max < 25; i++) { max = Math.max(max, deck()?.currentTime ?? 0); await __s.sleep(100) }
-    await window.zsound.testRefuse(false)
-    return { ok: max >= 25 && name() === title, text: title + ': ' + first + ' > ' + __s.label() + ', 0:25 reached after ' + Math.round((performance.now() - t0) / 1000) + ' s' }`)
-  check('a song YouTube refuses goes on from its other source', refused?.ok, refused?.text)
-
   // 6. Every page opens without the "this page ran into a problem" screen.
   const pages = await ev(`
     const bad = []

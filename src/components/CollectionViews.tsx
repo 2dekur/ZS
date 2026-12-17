@@ -61,23 +61,17 @@ export function Header({ cover, kind, title, name, subtitle, tracks, children }:
 }
 
 const pageCache = new Map<string, CollectionPage>()
-function cachePage(id: string, p: CollectionPage) {
-  pageCache.delete(id)
-  pageCache.set(id, p)
-  if (pageCache.size > 40) pageCache.delete(pageCache.keys().next().value!)
-}
 
 export function CollectionView({ id }: { id: string }) {
   const [page, setPage] = useState<CollectionPage | undefined>(pageCache.get(id))
   const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
   const createPlaylist = useSetAtom(createPlaylistAtom)
   const toast = useSetAtom(showToastAtom)
   const t = useT()
 
   useEffect(() => {
     setFailed(false)
-    const hit = attempt === 0 ? pageCache.get(id) : undefined
+    const hit = pageCache.get(id)
     setPage(hit)
     if (hit) return
     let live = true
@@ -86,25 +80,16 @@ export function CollectionView({ id }: { id: string }) {
       .then((p) => {
         if (live) setPage(p)
         if (p.tracks.length < 100) {
-          cachePage(id, p)
+          pageCache.set(id, p)
           return
         }
-        return window.zsound.collection(id, true)
-          .then((full) => { cachePage(id, full); if (live) setPage(full) })
-          .catch(() => { cachePage(id, p) })
+        return window.zsound.collection(id, true).then((full) => { pageCache.set(id, full); if (live) setPage(full) })
       })
       .catch(() => { if (live) setFailed(true) })
     return () => { live = false }
-  }, [id, attempt])
+  }, [id])
 
-  if (failed) {
-    return (
-      <div className="view-pad flex flex-col items-start gap-3">
-        <p className="text-sm text-zs-muted">{t('col.loadFail')}</p>
-        <button type="button" onClick={() => setAttempt((a) => a + 1)} className="chip h-9 px-4 text-sm">{t('err.retry')}</button>
-      </div>
-    )
-  }
+  if (failed) return <p className="view-pad text-sm text-zs-muted">{t('col.loadFail')}</p>
   if (!page) {
     return (
       <div className="view-pad space-y-4">

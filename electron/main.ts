@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, shell, nativeTheme, protocol, net, Tray, M
 import path from 'path'
 import fs from 'fs'
 import * as ytm from './ytmusic'
-import { resolve, resolveVideo, initEngine, type AudioFormat, type Resolved } from './zsengine'
+import { resolve, resolveVideo, initEngine } from './zsengine'
 import { pick, describe, autoTier, type Quality } from './zsquality'
 import * as zsbuf from './zsbuffer'
 import { initState, getItem, setItem, flushState, savedSettings } from './state'
@@ -82,10 +82,6 @@ type Updater = typeof import('electron-updater').autoUpdater
 let updater: Promise<Updater> | null = null
 const loadUpdater = () => (updater ??= import('electron-updater').then((m) => { setupUpdater(m.autoUpdater); return m.autoUpdater }))
 
-function sendTo(win: BrowserWindow | null, channel: string, ...args: unknown[]) {
-  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, ...args)
-}
-
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -148,7 +144,7 @@ function toggleMini() {
     webPreferences,
   })
   miniWindow.on('closed', () => { miniWindow = null })
-  miniWindow.webContents.once('did-finish-load', () => sendTo(miniWindow, 'np:state', nowPlaying))
+  miniWindow.webContents.once('did-finish-load', () => miniWindow?.webContents.send('np:state', nowPlaying))
   loadRenderer(miniWindow, 'mini')
 }
 
@@ -179,7 +175,7 @@ function createTray() {
 }
 
 function sendCommand(cmd: string) {
-  sendTo(mainWindow, 'player:command', cmd)
+  mainWindow?.webContents.send('player:command', cmd)
 }
 
 const QUALITIES: Quality[] = ['low', 'normal', 'high', 'zs']
@@ -205,63 +201,16 @@ const str = (v: unknown, max = 300) => (typeof v === 'string' ? v.slice(0, max) 
 
 let lastQuality: Quality = 'zs'
 
-// Sources YouTube refused for a song ("<id> <client>") and until when: its other source plays meanwhile.
-const refused = new Map<string, number>()
-const sourceOf = (id: string, f: AudioFormat) => `${id} ${f.headers['User-Agent'] ?? ''}`
-function refusedUasFor(id: string): Set<string> {
-  const now = Date.now()
-  const out = new Set<string>()
-  const prefix = `${id} `
-  for (const [k, exp] of refused) {
-    if (!k.startsWith(prefix)) continue
-    if (exp < now) refused.delete(k)
-    else out.add(k.slice(prefix.length))
-  }
-  return out
-}
-function refuse(id: string, f: AudioFormat) {
-  refused.set(sourceOf(id, f), Date.now() + 600_000)
-  if (refused.size > 200) refused.delete(refused.keys().next().value!)
-  logError('stream', `${id}:${f.itag} refused by YouTube: trying its other source`)
-  sendTo(mainWindow, 'stream:refused', id)
-}
-const isOpusFormat = (f: AudioFormat) => /opus/i.test(f.codec) || /webm/i.test(f.mime)
-async function resolveUsable(id: string, force = false, wantOpus = false): Promise<Resolved | null> {
-  let r = await resolve(id, { force })
-  let formats = r?.formats.filter((f) => (refused.get(sourceOf(id, f)) ?? 0) < Date.now()) ?? []
-  const skipUas = refusedUasFor(id)
-  if (skipUas.size && (!formats.length || (wantOpus && !formats.some(isOpusFormat)))) {
-    const fresh = await resolve(id, { force: true, skipUas })
-    if (fresh?.formats.length) {
-      r = fresh
-      formats = fresh.formats.filter((f) => (refused.get(sourceOf(id, f)) ?? 0) < Date.now())
-    }
-  }
-  if (!formats.length && r?.formats.length) {
-    // Never lock out a track permanently: clear expired/blocked state and fall back cleanly.
-    const prefix = `${id} `
-    for (const k of [...refused.keys()]) if (k.startsWith(prefix)) refused.delete(k)
-    formats = r.formats
-  }
-  return r && formats.length ? { ...r, formats } : null
-}
-// The file each player element is reading, by its address: the rest of it can never come from another file.
-const reading = new Map<string, number>()
-function markReading(url: string, itag: number) {
-  reading.set(url, itag)
-  if (reading.size > 50) reading.delete(reading.keys().next().value!)
-}
-
 async function bufferStream(id: string, whole: boolean) {
   if (offline.has(id)) return
-  const r = await resolveUsable(id, false, lastQuality === 'zs')
+  const r = await resolve(id)
   const f = r && pick(r, lastQuality)
   if (f) (whole ? zsbuf.fill : zsbuf.warm)(`${id}:${f.itag}`, f)
 }
 
 // zsa://stream/<videoId>?q=<quality>: serves the audio from ZS Buffer (RAM) when it can, else proxies it,
 // so the renderer can run it through Web Audio.
-async function handleAudio(req: Request, trackQuality = true): Promise<Response> {
+async function handleAudio(req: Request): Promise<Response> {
   const u = new URL(req.url)
   const id = asId(u.pathname.replace(/^\//, ''))
   // Music on this PC: covers from the file tags (zsa://cover/<id>), audio straight from disk.
@@ -269,37 +218,26 @@ async function handleAudio(req: Request, trackQuality = true): Promise<Response>
   if (u.hostname === 'video') return handleVideo(id, req.headers.get('range'), Number(u.searchParams.get('max')) || 0)
   if (local.has(id)) return local.serve(id, req.headers.get('range'))
   const q = asQuality(u.searchParams.get('q'), id)
-  if (trackQuality) lastQuality = q
+  lastQuality = q
   if (offline.has(id)) return offline.serve(id, req.headers.get('range'))
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await resolveUsable(id, attempt > 0, q === 'zs')
+    const r = await resolve(id, { force: attempt > 0 })
     const f = r && pick(r, q)
     if (!f) {
       logError('stream', `${id} no stream found (${q}), try ${attempt + 1}`)
       return new Response('stream unavailable', { status: 502 })
     }
-    if (u.searchParams.has('n') && (reading.get(req.url) ?? f.itag) !== f.itag) {
-      return new Response('another file now: load it again', { status: 502 })
-    }
     if (attempt === 0) {
       const key = `${id}:${f.itag}`
       zsbuf.fill(key, f)
       const fromMemory = zsbuf.serve(key, f, req.headers.get('range'))
-      if (fromMemory) {
-        if (u.searchParams.has('n')) markReading(req.url, f.itag)
-        return fromMemory
-      }
+      if (fromMemory) return fromMemory
     }
     const headers = new Headers(f.headers)
     const range = req.headers.get('range')
     if (range) headers.set('Range', range)
     const res = await net.fetch(f.url, { headers })
-    if (res.status === 403 || res.status === 410) {
-      if (attempt === 0) await ytm.refreshVisitor().catch(() => null)
-      else refuse(id, f)
-      continue
-    }
-    if (res.ok && u.searchParams.has('n')) markReading(req.url, f.itag)
+    if ((res.status === 403 || res.status === 410) && attempt === 0) continue
     const out = new Headers({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' })
     for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
       const v = res.headers.get(k)
@@ -323,15 +261,9 @@ async function handleVideo(id: string, range: string | null, max: number): Promi
   const [start, end] = zsbuf.parseRange(range, size)
   if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
   let at = start
-  let aborted = false
-  const ctl = new AbortController()
-  const get = () => net.fetch(f!.url, {
-    headers: { ...f!.headers, Range: `bytes=${at}-${Math.min(at + 1_048_575, end)}` },
-    signal: AbortSignal.any([ctl.signal, AbortSignal.timeout(15_000)]),
-  })
+  const get = () => net.fetch(f!.url, { headers: { ...f!.headers, Range: `bytes=${at}-${Math.min(at + 1_048_575, end)}` } })
   const body = new ReadableStream<Uint8Array>({
     async pull(c) {
-      if (aborted) return
       if (at > end) return c.close()
       let res = await get()
       if (res.status === 403 || res.status === 410) {
@@ -343,13 +275,8 @@ async function handleVideo(id: string, range: string | null, max: number): Promi
         throw new Error(`video HTTP ${res.status}`)
       }
       const part = new Uint8Array(await res.arrayBuffer())
-      if (aborted) return
       at += part.length
       c.enqueue(part)
-    },
-    cancel() {
-      aborted = true
-      ctl.abort()
     },
   })
   return new Response(body, {
@@ -362,7 +289,7 @@ async function handleVideo(id: string, range: string | null, max: number): Promi
 async function coverColor(url: string): Promise<[number, number, number] | null> {
   if (new URL(url).protocol !== 'https:') return null
   const small = url.replace(/=w\d+-h\d+/, '=w16-h16')
-  const img = nativeImage.createFromBuffer(Buffer.from(await (await net.fetch(small, { signal: AbortSignal.timeout(8000) })).arrayBuffer()))
+  const img = nativeImage.createFromBuffer(Buffer.from(await (await net.fetch(small)).arrayBuffer()))
   if (img.isEmpty()) return null
   return vividColor(img.resize({ width: 16, height: 16 }).toBitmap())
 }
@@ -381,7 +308,7 @@ function htmlToText(notes: unknown): string {
 }
 
 function sendUpdate(state: object) {
-  sendTo(mainWindow, 'update:state', state)
+  mainWindow?.webContents.send('update:state', state)
 }
 
 function setupUpdater(autoUpdater: Updater) {
@@ -413,27 +340,13 @@ if (process.env.ZSOUND_SMOKE === '1') {
   const nodeFetch = globalThis.fetch
   globalThis.fetch = ((...a: Parameters<typeof fetch>) => (offline ? cut() : nodeFetch(...a))) as typeof fetch
   ipcMain.handle('test:offline', (_e, on) => { offline = on === true })
-  // YouTube refusing a song (HTTP 403): every Opus file, as it does for a song it blocks for one session.
-  let refuseOpus = false
-  const open = net.fetch
-  net.fetch = ((...a: Parameters<typeof net.fetch>) =>
-    refuseOpus && /[?&]itag=(249|250|251)(&|$)/.test(String(a[0])) ? Promise.resolve(new Response(null, { status: 403 })) : open(...a)) as typeof net.fetch
-  ipcMain.handle('test:refuse', (_e, on) => { refuseOpus = on === true })
 }
 
 initState(app.getPath('userData'))
 zsbuf.setTroubleLog((what) => logError('stream', what))
-zsbuf.setFreshAddress(async (key, attempt) => {
+zsbuf.setFreshAddress(async (key) => {
   const [id, itag] = key.split(':')
-  const find = (r: Resolved | null) => r?.formats.find((f) => f.itag === Number(itag)) ?? null
-  if (attempt > 2) {
-    const f = find(await resolve(id))
-    if (f) refuse(id, f)
-    return null
-  }
-  // YouTube refuses some songs to one anonymous session only: asking again from the same one changes nothing.
-  if (attempt === 2) await ytm.refreshVisitor().catch(() => null)
-  return find(await resolve(id, { force: true }))
+  return (await resolve(id, { force: true }))?.formats.find((f) => f.itag === Number(itag)) ?? null
 })
 
 app.whenReady().then(() => {
@@ -444,11 +357,11 @@ app.whenReady().then(() => {
   createWindow()
   const resources = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources')
   initEngine({ userData: app.getPath('userData'), bundledYtdlp: path.join(resources, 'bin', 'ytdlp', 'yt-dlp.exe') })
-  offline.initOffline(app.getPath('userData'), (s) => sendTo(mainWindow, 'offline:state', s))
+  offline.initOffline(app.getPath('userData'), (s) => mainWindow?.webContents.send('offline:state', s))
   zslyrics.initLyrics(app.getPath('userData'))
   local.initLocal(app.getPath('userData'))
   // New or changed files in the music folders, picked up in the background.
-  if (local.folders().length) setTimeout(() => { local.scan().then(() => sendTo(mainWindow, 'local:changed')).catch(() => {}) }, 15_000)
+  if (local.folders().length) setTimeout(() => { local.scan().then(() => mainWindow?.webContents.send('local:changed')).catch(() => {}) }, 15_000)
   createTray()
   setGlobalKeys(savedSettings().globalKeys !== false)
   if (savedSettings().remote) void startRemote()
@@ -486,9 +399,13 @@ ipcMain.handle('together:set', async (_e, on) => {
     id: nowPlaying.id, title: nowPlaying.title, artist: nowPlaying.artist, thumbnail: nowPlaying.thumbnail, duration: nowPlaying.duration,
     playing: nowPlaying.playing, position: nowPlaying.position + (nowPlaying.playing ? (Date.now() - nowPlayingAt) / 1000 : 0),
   } : null
-  return together.start(state, (id, range) =>
-    handleAudio(new Request(`zsa://stream/${id}?q=high`, { headers: range ? { range } : {} }), false),
-  )
+  return together.start(state, (id, range) => {
+    // handleAudio remembers the last quality asked for (prefetch uses it): the guests' AAC must not change yours.
+    const keep = lastQuality
+    const res = handleAudio(new Request(`zsa://stream/${id}?q=high`, { headers: range ? { range } : {} }))
+    lastQuality = keep
+    return res
+  })
 })
 ipcMain.handle('together:info', () => ({ url: together.link(), listeners: together.listeners() }))
 
@@ -604,7 +521,7 @@ ipcMain.on('np:update', (_e, np) => {
   nowPlayingAt = Date.now()
   if (wasPlaying !== nowPlaying?.playing || hadTrack !== !!nowPlaying) updateThumbar()
   updateTray()
-  miniWindow && sendTo(miniWindow, 'np:state', nowPlaying)
+  miniWindow?.webContents.send('np:state', nowPlaying)
   setActivity(nowPlaying, savedSettings().discord === true)
 })
 ipcMain.on('player:command', (_e, cmd) => {
@@ -684,7 +601,7 @@ ipcMain.handle('local:remove', (_e, dir) => (local.folders().includes(dir) ? loc
 ipcMain.handle('local:rescan', () => local.scan())
 ipcMain.handle('local:edit', (_e, id, patch) => {
   const list = local.editTrack(asId(id), patch ?? {})
-  sendTo(mainWindow, 'local:changed')
+  mainWindow?.webContents.send('local:changed')
   return list
 })
 
@@ -702,9 +619,7 @@ ipcMain.handle('ytm:artist', (_e, id) => {
   return ytm.artist(id)
 })
 ipcMain.handle('import:link', async (e, url) => {
-  const res = await importLink(str(url, 500), (done, total) => {
-    if (!e.sender.isDestroyed()) e.sender.send('import:progress', { done, total })
-  })
+  const res = await importLink(str(url, 500), (done, total) => e.sender.send('import:progress', { done, total }))
   return { name: res.name, tracks: res.tracks, missed: res.missed.length }
 })
 // Is the internet reachable? A song that fails to load while offline waits for the network instead of being skipped.
@@ -759,9 +674,8 @@ ipcMain.handle('stream:stats', () => zsbuf.stats())
 ipcMain.handle('stream:info', async (_e, id, q) => {
   if (local.has(asId(id))) return local.meta(id)
   if (offline.has(asId(id))) return offline.meta(id)
-  const vid = asId(id)
-  const quality = asQuality(q, vid)
-  const r = await resolveUsable(vid, false, quality === 'zs')
+  const quality = asQuality(q, asId(id))
+  const r = await resolve(asId(id))
   const f = r && pick(r, quality)
   return r && f ? describe(r, f, quality) : null
 })
