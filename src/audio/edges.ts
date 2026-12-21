@@ -6,7 +6,7 @@ import { measure } from './r128'
 
 export interface Edges { head: number; tail: number; duration: number }
 
-const SILENT_DB = -50
+const SILENT_DB = -55
 const WIN = 0.25 // seconds per loudness window
 
 /** Pure: first and last loud window of mono samples. tail = duration when the song plays to its end. */
@@ -24,10 +24,17 @@ export function edgesFromSamples(samples: Float32Array, rate: number): Edges {
   if (first >= windows) return { head: 0, tail: duration, duration } // silent or unreadable: change nothing
   let last = windows - 1
   while (last > first && !loud(last)) last--
-  // Only real silences: up to 5 s at the start, and outros of 1.5 s or more (a short fade-out stays).
+  // Only real silences: up to 5 s at the start, and outros of 1.2 s or more (a short fade-out stays).
   const head = first * WIN <= 5 ? Math.max(0, first * WIN - 0.1) : 0
   const end = Math.min(duration, (last + 1) * WIN + 0.3)
-  return { head, tail: duration - end >= 1.5 ? end : duration, duration }
+  return { head, tail: duration - end >= 1.2 ? end : duration, duration }
+}
+
+/** Pure: the second a song is really over. Its last sound when that was measured, and never past its official length
+ *  (0: unknown): some files end on minutes of blank. */
+export function soundEnd(edge: Edges | undefined, file: number, official: number): number {
+  const sound = edge && edge.tail < edge.duration ? edge.tail : file
+  return Math.min(sound, file, official > 0 ? official + 2 : file)
 }
 
 const done = new Map<string, Edges | null>()

@@ -1,6 +1,7 @@
 // ZS recommendation algorithm: blends several YouTube Music radios, scores every candidate against the
 // listener's profile, then orders them so the same artist never dominates. Pure: no I/O, testable.
 import type { Track } from '../types'
+import { isTake } from './official'
 
 export type AlgoMode = 'style' | 'balanced' | 'discover'
 
@@ -11,8 +12,6 @@ export interface Profile {
   skippedTracks: Record<string, number>
   skippedArtists: Record<string, number>
 }
-
-const VARIANT = /\b(slowed|sped ?up|reverb|nightcore|8d|karaoke|instrumental|acapella|a cappella|bass ?boost(ed)?|1 hour|10 hours)\b/i
 
 export const primaryArtist = (t: Track) => t.artist.split(',')[0].trim().toLowerCase()
 
@@ -69,14 +68,14 @@ const SETTINGS: Record<AlgoMode, { likedBonus: number; novelty: number; seedArti
 export function buildMix(seed: Track, radios: Track[][], profile: Profile, mode: AlgoMode, limit = 30): Track[] {
   const cfg = SETTINGS[mode]
   const seedArtist = primaryArtist(seed)
-  const allowVariants = VARIANT.test(seed.title)
+  const allowVariants = isTake(seed.title)
   const best = new Map<string, { track: Track; score: number }>()
 
   radios.forEach((list, r) => {
     const weight = r === 0 ? 1 : mode === 'style' ? 0.45 : mode === 'balanced' ? 0.8 : 0.9
     list.forEach((t, rank) => {
       if (t.id === seed.id || profile.recentIds.has(t.id)) return
-      if (!allowVariants && VARIANT.test(t.title)) return
+      if (!allowVariants && isTake(t.title)) return
       if ((profile.skippedTracks[t.id] ?? 0) >= 2) return
       const key = trackKey(t)
       if (key === trackKey(seed)) return

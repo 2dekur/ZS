@@ -6,7 +6,8 @@ import { resolve, resolveVideo, initEngine, whyNot, type AudioFormat, type Resol
 import { pick, describe, autoTier, type Quality } from './zsquality'
 import * as zsbuf from './zsbuffer'
 import { initState, getItem, setItem, flushState, savedSettings } from './state'
-import { importLink, songOf, clipOf } from './importer'
+import { credit } from '../src/audio/official'
+import { importLink, songOf, clipOf, initSongs } from './importer'
 import { isNewer } from './version'
 import * as zslyrics from './zslyrics'
 import * as autoeq from './autoeq'
@@ -401,6 +402,7 @@ app.whenReady().then(() => {
   const resources = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources')
   initEngine({ userData: app.getPath('userData'), bundledYtdlp: path.join(resources, 'bin', 'ytdlp', 'yt-dlp.exe') })
   offline.initOffline(app.getPath('userData'), (s) => mainWindow?.webContents.send('offline:state', s))
+  initSongs(app.getPath('userData'))
   zslyrics.initLyrics(app.getPath('userData'))
   local.initLocal(app.getPath('userData'))
   // New or changed files in the music folders, picked up in the background.
@@ -588,7 +590,7 @@ const asTracks = (v: unknown): Track[] =>
   (Array.isArray(v) ? v : []).filter((t): t is Track => typeof t?.id === 'string' && /^[\w-]{11}$/.test(t.id) && typeof t.title === 'string').slice(0, 2000)
 ipcMain.on('offline:download', (_e, tracks, q) => offline.enqueue(asTracks(tracks), asQuality(q)))
 ipcMain.on('offline:remove', (_e, id) => { try { offline.remove(asId(id)) } catch { /* ignore bad ids */ } })
-ipcMain.handle('offline:list', () => offline.list())
+ipcMain.handle('offline:list', () => offline.list().map((x) => ({ ...x, track: credit(x.track) })))
 ipcMain.on('mini:toggle', toggleMini)
 ipcMain.handle('discord:available', () => discordAvailable())
 
@@ -638,16 +640,15 @@ ipcMain.handle('backup:save', async (e, json) => {
 // Music on this PC.
 ipcMain.handle('local:list', () => local.list())
 ipcMain.handle('local:folders', () => local.folders())
+const localChanged = (list: Track[]) => { mainWindow?.webContents.send('local:changed'); return list }
 ipcMain.handle('local:add', async (e) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { properties: ['openDirectory'] })
-  return canceled || !filePaths[0] ? null : local.addFolder(filePaths[0])
+  return canceled || !filePaths[0] ? null : local.addFolder(filePaths[0]).then(localChanged)
 })
-ipcMain.handle('local:remove', (_e, dir) => (local.folders().includes(dir) ? local.removeFolder(dir) : local.list()))
-ipcMain.handle('local:rescan', () => local.scan())
+ipcMain.handle('local:remove', (_e, dir) => (local.folders().includes(dir) ? local.removeFolder(dir).then(localChanged) : local.list()))
+ipcMain.handle('local:rescan', () => local.scan().then(localChanged))
 ipcMain.handle('local:edit', (_e, id, patch) => {
-  const list = local.editTrack(asId(id), patch ?? {})
-  mainWindow?.webContents.send('local:changed')
-  return list
+  return localChanged(local.editTrack(asId(id), patch ?? {}))
 })
 
 ipcMain.handle('backup:open', async (e) => {

@@ -14,15 +14,12 @@ import './styles/global.css'
 const store = getDefaultStore()
 const root = document.documentElement
 const mini = location.hash === '#mini'
-root.dataset.anim = 'full'
 startTheme()
 root.lang = store.get(langAtom)
 store.sub(langAtom, () => { root.lang = store.get(langAtom) })
 
 window.zsound.appInfo().then((info) => {
   store.set(appInfoAtom, info)
-  // GPU animations only when the GPU actually draws the UI.
-  root.dataset.anim = info.hardwareAcceleration ? 'full' : 'lite'
 })
 
 // The mini player only mirrors the main window; audio and state live there.

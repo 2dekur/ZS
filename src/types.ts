@@ -88,8 +88,12 @@ export type UpdateState =
   | { status: 'ready'; version: string }
   | { status: 'error'; message: string }
 
+export type Theme = 'glass' | 'oled' | 'basic'
+
 export interface Settings {
   quality: Quality
+  /** Not set: Liquid Glass. */
+  theme?: Theme
   normalize: boolean
   eqEnabled: boolean
   eq: number[]

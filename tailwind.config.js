@@ -9,6 +9,7 @@ export default {
           bg: 'rgb(var(--bg) / <alpha-value>)',
           surface: 'rgb(var(--surface) / <alpha-value>)',
           accent: 'rgb(var(--accent) / <alpha-value>)',
+          'accent-hi': 'rgb(var(--accent-hi) / <alpha-value>)',
           'accent-light': 'rgb(var(--accent-light) / <alpha-value>)',
           text: 'rgb(var(--text) / <alpha-value>)',
           muted: 'rgb(var(--muted) / <alpha-value>)',

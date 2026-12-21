@@ -7,16 +7,16 @@
 
   :root {
     /* Every colour of the app, as "r g b" channels: a theme only changes these. */
-    --bg: 5 7 13;
-    --surface: 11 16 32;
-    --bar: 15 19 31;
+    --bg: 4 8 20;
+    --surface: 11 18 40;
+    --bar: 13 21 44;
     --accent: 42 91 240;
     --accent-hi: 75 120 255;
     --accent-mid: 28 63 184;
     --accent-deep: 13 29 85;
     --accent-light: 143 176 255;
-    --text: 215 222 236;
-    --muted: 125 135 156;
+    --text: 222 229 242;
+    --muted: 132 143 168;
     --glow: 42 91 240;
     --glow-low: 30 58 138;
     --zs-bg: rgb(var(--bg));
@@ -32,6 +32,25 @@
     /* Liquid glass: specular top light, soft rim all round, faint ZS-blue glow from inside. */
     --rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.04), inset 0 0 0 1px rgba(255, 255, 255, 0.055), inset 0 0 24px rgba(91, 130, 255, 0.06);
     --dock: 104px; /* room under scrolling content for the floating player */
+  }
+
+  /* Pure black: the page is really off on an OLED screen, only text, covers and the blue accent light up. */
+  :root[data-theme='oled'] {
+    --bg: 0 0 0;
+    --surface: 18 18 20;
+    --bar: 14 14 16;
+    --text: 240 242 247;
+    --muted: 150 154 164;
+    --shine: none;
+  }
+  /* Basic: flat colours, nothing blurred, nothing moving (theme.ts also turns the animations off). */
+  :root[data-theme='basic'] {
+    --bg: 18 19 23;
+    --surface: 30 32 39;
+    --bar: 30 32 38;
+    --text: 226 229 236;
+    --muted: 146 151 163;
+    --shine: none;
   }
 
   /* Christmas: a clear winter night. Zsound's blue, colder, and snow white for what is active. */
@@ -75,6 +94,8 @@
       radial-gradient(900px 560px at 108% 112%, rgb(var(--glow-low) / 0.18), transparent 60%),
       var(--zs-bg);
   }
+  :is([data-theme='oled'], [data-theme='basic']) .app-root { background: var(--zs-bg); }
+  :is([data-theme='oled'], [data-theme='basic']) .dyn-wash { display: none; }
   /* Dynamic colour: a wash of the current cover's most vivid colour over the ZS blue base, top right and behind the
      player. One flat colour shaped by a mask, so the 1.2 s fade between songs repaints this one layer only. */
   .dyn-wash {
@@ -99,8 +120,8 @@
     mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 132px), rgba(0, 0, 0, 0.35));
   }
   /* Grouped content (settings sections, stat blocks): a quiet fill, no outline, no shadow. */
-  .panel { background: rgba(255, 255, 255, 0.032); border-radius: 18px; }
-  .glass { background: rgba(255, 255, 255, 0.04); border-radius: 18px; }
+  .panel { background: rgba(255, 255, 255, 0.036); border-radius: 18px; box-shadow: var(--shine); }
+  .glass { background: rgba(255, 255, 255, 0.045); border-radius: 18px; box-shadow: var(--shine); }
   .view-pad { padding: 30px 38px 28px; }
   .wordmark { letter-spacing: -0.045em; background: linear-gradient(135deg, #fff, rgb(var(--accent-light)) 60%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
@@ -136,12 +157,31 @@
   .lib-item:hover { background: rgba(255, 255, 255, 0.04); }
   .lib-item.active { background: rgba(255, 255, 255, 0.07); }
 
-  /* The floating player: one calm solid surface. No glass: covers scrolling under it neither tint it nor cost a blur. */
-  .player-bar {
-    border-radius: 20px;
-    background: rgb(var(--bar));
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.45);
+  /* The floating player. Its surface is a layer of its own (::before): a blur on the bar itself would keep the menus
+     that open from it from blurring the page. */
+  .player-bar { border-radius: 20px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42); }
+  .player-bar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015) 65%), rgb(var(--bar) / 0.66);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6);
   }
+  :is([data-theme='oled'], [data-anim='lite']) .player-bar::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(var(--bar)); }
+
+  /* Progress: a thin blue line that grows a little under the pointer. */
+  .seek-track { position: relative; width: 100%; height: 3px; border-radius: 9999px; overflow: hidden; background: rgba(255, 255, 255, 0.12); transition: transform 0.12s ease; }
+  .group:hover > .seek-track { transform: scaleY(1.7); }
+
+  .play-btn { @apply flex items-center justify-center rounded-full; background: #fff; color: rgb(var(--bg)); transition: background-color 0.12s ease, transform 0.08s ease; }
+  .play-btn:hover { background: rgb(226 233 247); }
+  .play-btn:active { transform: scale(0.95); }
+
+  .q-badge { padding: 1px 6px; border-radius: 6px; font-size: 10.5px; line-height: 15px; background: rgb(var(--accent) / 0.28); color: var(--zs-accent-light); }
   /* Loading: a thin ring turns around the button, and only if it lasts (the icon never flickers away). */
   .play-ring {
     position: absolute;
@@ -157,6 +197,9 @@
 
   .card { border-radius: 16px; transition: background-color 0.15s ease; }
   .card:hover { background: rgba(255, 255, 255, 0.04); }
+  /* The cover (always a card's first child) rises a little, with a soft blue light under it. */
+  .card > :first-child { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease; }
+  [data-anim='full'] .card:hover > :first-child { transform: translateY(-3px); box-shadow: 0 8px 22px rgb(var(--glow) / 0.3); }
   .quick-tile { background: rgba(255, 255, 255, 0.05); transition: background-color 0.12s ease; }
   .quick-tile:hover { background: rgba(255, 255, 255, 0.085); }
 
@@ -267,19 +310,7 @@
 [data-anim='lite'] .view-in { animation: fadeIn 0.12s ease-out; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
-/* Christmas: snow lies on the player (a still picture, free), and falls once when the app opens or the theme is
-   turned on, then it is gone (no cost while listening). */
-[data-theme='noel'] .player-bar::before {
-  content: '';
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  top: -7px;
-  height: 14px;
-  pointer-events: none;
-  background: url('./snowcap.svg') 0 0 / 240px 14px repeat-x;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
-}
+/* Christmas: snow falls once when the app opens or the theme is turned on, then it is gone (no cost while listening). */
 @keyframes snowFall { to { transform: translate3d(var(--drift), 104vh, 0); } }
 .snow { position: fixed; inset: 0; z-index: 55; overflow: hidden; pointer-events: none; }
 .snow i { position: absolute; top: -12px; border-radius: 50%; background: #fff; animation: snowFall linear both; }
@@ -288,7 +319,7 @@
   .snow { display: none; }
   .play-ring { animation: fadeOnly 0.2s ease 0.35s both; }
   .fade-in, .skeleton, .view-in, .pop-in, .slide-in, .cover-in { animation: none !important; }
-  .lift:active, .card:active, .chip:active, .nav-item:active, .lib-item:active, .quick-tile:active { transform: none !important; }
+  .card:hover > :first-child, .lift:active, .card:active, .chip:active, .nav-item:active, .lib-item:active, .quick-tile:active { transform: none !important; }
 }
 
 button:focus-visible, input:focus-visible { outline: 2px solid var(--zs-accent-light); outline-offset: 2px; }

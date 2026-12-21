@@ -33,7 +33,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const t0 = performance.now()
 // ZSOUND_SMOKE=1 turns on the app's test-only network switch (check 5); --inspect is closed by the fuses.
 // A window covered by another one is not drawn: its rows read as empty and the lyrics don't scroll. Draw it anyway.
-const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion'], { stdio: 'ignore', env: { ...process.env, ZSOUND_SMOKE: '1' } })
+const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '--mute-audio'], { stdio: 'ignore', env: { ...process.env, ZSOUND_SMOKE: '1' } })
 let ws
 try {
   let page
@@ -60,6 +60,7 @@ try {
       send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true }),
       new Promise((_, no) => setTimeout(() => no(new Error(`a step took more than ${limitMs / 1000} s`)), limitMs)),
     ])
+    if (r.error) throw new Error(r.error.message)
     if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? 'eval failed')
     return r.result?.result?.value
   }
@@ -67,7 +68,9 @@ try {
 
   // The first page load must be done before anything is put in the page (a load wipes it).
   // 30 s: the first start right after a build is slow (Windows scans the new exe), later ones take ~1 s.
-  const ready = await ev(`for (let i = 0; i < 600; i++) { if (document.querySelector('main h1')) return true; await new Promise((r) => setTimeout(r, 50)) } return false`)
+  // Asked again each time: a question put to a page that is still loading is lost with it.
+  let ready = false
+  for (const end = Date.now() + 30_000; !ready && Date.now() < end; await sleep(50)) ready = await ev(`return !!document.querySelector('main h1')`).catch(() => false)
   check('starts and shows Home', ready, ready ? `${Math.round(performance.now() - t0)} ms` : '')
 
   // Helpers inside the page: find buttons by label (French or English), read the player.

@@ -2,7 +2,7 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { X } from 'lucide-react'
 import {
   panelAtom, contextAtom, userQueueAtom, currentTrackAtom, jumpQueueAtom, jumpContextAtom, removeQueuedAtom,
-  removeUpcomingAtom, clearQueueAtom, clearUpcomingAtom, settingsAtom, moveQueuedAtom, moveUpcomingAtom,
+  removeUpcomingAtom, clearQueueAtom, clearAllAtom, upcomingAtom, settingsAtom, moveQueuedAtom, moveUpcomingAtom,
 } from '../store/player'
 import { Cover, IconBtn, ArtistLink, useOpenMenu, dragProps, useReorder } from './ui'
 import { useT } from '../i18n'
@@ -33,11 +33,12 @@ function QueueRow({ track, onPlay, onRemove, drag }: { track: Track; onPlay: () 
   )
 }
 
-function SectionTitle({ title, onClear }: { title: string; onClear?: () => void }) {
+function SectionTitle({ title, sub, onClear }: { title: string; sub?: string; onClear?: () => void }) {
   const t = useT()
   return (
-    <div className="flex items-center justify-between mb-2 gap-2">
-      <h3 className="text-[11px] font-semibold text-zs-muted uppercase tracking-widest truncate">{title}</h3>
+    <div className="flex items-baseline justify-between mb-2 px-1.5 gap-2">
+      <h3 className="text-[13px] font-semibold text-zs-text flex-shrink-0">{title}</h3>
+      {sub && <span className="flex-1 min-w-0 text-xs text-zs-muted truncate">{sub}</span>}
       {onClear && <button type="button" onClick={onClear} className="text-xs text-zs-muted hover:text-zs-text flex-shrink-0">{t('queue.clear')}</button>}
     </div>
   )
@@ -52,7 +53,6 @@ function QueuePanel() {
   const removeQueued = useSetAtom(removeQueuedAtom)
   const removeUpcoming = useSetAtom(removeUpcomingAtom)
   const clearQueue = useSetAtom(clearQueueAtom)
-  const clearUpcoming = useSetAtom(clearUpcomingAtom)
   const autoplay = useAtomValue(settingsAtom).autoplay
   const moveQueued = useSetAtom(moveQueuedAtom)
   const moveUpcoming = useSetAtom(moveUpcomingAtom)
@@ -95,8 +95,8 @@ function QueuePanel() {
 
       <section>
         <SectionTitle
-          title={context.name ? t('queue.from', { n: context.name }) : t('queue.nextUp', { n: upcoming.length })}
-          onClear={upcoming.length ? () => clearUpcoming() : undefined}
+          title={t('queue.nextUp')}
+          sub={context.name}
         />
         {upcoming.length === 0 && <p className="text-xs text-zs-muted px-1">{t(autoplay || context.mixSeed ? 'queue.autoplayHint' : 'queue.empty')}</p>}
         <div className="flex flex-col gap-0.5">
@@ -120,6 +120,8 @@ function QueuePanel() {
 
 export default function RightPanel() {
   const [panel, setPanel] = useAtom(panelAtom)
+  const clearAll = useSetAtom(clearAllAtom)
+  const waiting = useAtomValue(upcomingAtom).length > 0
   const t = useT()
   if (panel === 'none') return null
   return (
@@ -127,11 +129,12 @@ export default function RightPanel() {
       <div className="flex items-center justify-between gap-2 px-4 h-12 flex-shrink-0">
         <h2 className="text-sm font-semibold text-zs-text truncate min-w-0">{t(panel === 'queue' ? 'player.queue' : 'player.lyrics')}</h2>
         {panel === 'lyrics' && <div className="ml-auto flex items-center gap-1.5 shrink-0"><KaraokeButton /><TranslateMenu /></div>}
+        {panel === 'queue' && waiting && <button type="button" onClick={() => clearAll()} className="ml-auto text-xs text-zs-muted hover:text-zs-text shrink-0">{t('queue.clearAll')}</button>}
         <IconBtn title={t('panel.close')} onClick={() => setPanel('none')} className="w-7 h-7">
           <X className="w-4 h-4" />
         </IconBtn>
       </div>
-      <div className="edge-fade flex-1 overflow-y-auto scrollbar-thin px-3 pb-[var(--dock)]">
+      <div className="edge-fade flex-1 overflow-y-auto scrollbar-thin px-3 pt-4 pb-[var(--dock)]">
         {panel === 'queue' ? <QueuePanel /> : <LyricsView />}
       </div>
     </aside>

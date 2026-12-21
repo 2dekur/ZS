@@ -10,10 +10,16 @@ import { ACTIONS, keysOf, comboOf, assign, pretty, type Action } from '../audio/
 import { Toggle, fileSpec, isHiRes } from './ui'
 import { stopAi } from '../audio/zsai'
 import { useT, langAtom, LANGS, type Key } from '../i18n'
-import { xmasOn } from '../theme'
-import type { Quality } from '../types'
+import { xmasOn, themeOf } from '../theme'
+import type { Quality, Theme } from '../types'
 
 const QUALITIES: Quality[] = ['low', 'normal', 'high', 'zs']
+// Each theme with the page and player colours of its little preview (same as in global.css).
+const THEMES: { id: Theme; page: string; bar: string }[] = [
+  { id: 'oled', page: '#000', bar: '#141416' },
+  { id: 'glass', page: 'radial-gradient(120% 160% at 10% -20%, #1b3a94, #060b1c 70%)', bar: 'rgb(255 255 255 / 0.14)' },
+  { id: 'basic', page: '#121317', bar: '#23252c' },
+]
 
 function Section({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return (
@@ -342,6 +348,37 @@ export default function SettingsView() {
         </div>
       </Section>
 
+      <Section title={t('set.look')} desc={t('set.lookDesc')}>
+        <div className="grid grid-cols-3 gap-3 mb-3">
+          {THEMES.map(({ id, page, bar }) => {
+            const on = themeOf(s) === id
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => patch({ theme: id })}
+                className={`lift flex flex-col text-left p-2 pb-3 rounded-2xl border transition-colors ${on ? 'border-zs-accent-hi' : 'border-white/10 hover:border-white/20'}`}
+              >
+                <span className="relative block w-full h-20 rounded-[10px] mb-2.5 overflow-hidden ring-1 ring-inset ring-white/10" style={{ background: page }}>
+                  <span className="absolute inset-x-2 bottom-2 h-5 rounded-md overflow-hidden" style={{ background: bar }}>
+                    <span className="block h-[2px] w-2/5 bg-zs-accent-hi" />
+                  </span>
+                </span>
+                <span className="w-full px-1.5 text-sm font-semibold text-zs-text flex items-start justify-between gap-2">{t(`theme.${id}`)}{on && <Check className="w-4 h-4 text-zs-accent-light shrink-0" />}</span>
+                <span className="px-1.5 block text-xs text-zs-muted mt-1 leading-relaxed">{t(`theme.${id}.desc`)}</span>
+              </button>
+            )
+          })}
+        </div>
+        <Line label={t('set.dyn')} desc={t('set.dynDesc')}>
+          <Toggle label={t('set.dyn')} on={s.dynamicColor !== false} onChange={(v) => patch({ dynamicColor: v })} />
+        </Line>
+        <Line label={t('set.xmas')} desc={t('set.xmasDesc')}>
+          <Toggle label={t('set.xmas')} on={xmasOn(s)} onChange={(v) => patch({ xmas: v })} />
+        </Line>
+      </Section>
+
       <Section title={t('set.quality')} desc={t('set.qualityDesc')}>
         {/* Auto is an on/off switch above the tiers: on, Zsound picks per song; a tier clicked turns it off. */}
         <Line label={t('q.auto')} desc={t('q.auto.spec')}>
@@ -500,12 +537,6 @@ export default function SettingsView() {
         </Line>
         <Line label={t('set.tray')} desc={t('set.trayDesc')}>
           <Toggle label={t('set.tray')} on={s.closeToTray !== false} onChange={(v) => patch({ closeToTray: v })} />
-        </Line>
-        <Line label={t('set.xmas')} desc={t('set.xmasDesc')}>
-          <Toggle label={t('set.xmas')} on={xmasOn(s)} onChange={(v) => patch({ xmas: v })} />
-        </Line>
-        <Line label={t('set.dyn')} desc={t('set.dynDesc')}>
-          <Toggle label={t('set.dyn')} on={s.dynamicColor !== false} onChange={(v) => patch({ dynamicColor: v })} />
         </Line>
         {discord && (
           <Line label={t('set.discord')} desc={t('set.discordDesc')}>

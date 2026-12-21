@@ -1,5 +1,8 @@
 // Imports a Spotify / Deezer / YouTube playlist or album from its link and matches every track on YouTube Music.
+import fs from 'fs'
+import path from 'path'
 import { search, searchClips, collection, trackInfo, videos, type Track } from './ytmusic'
+import { titleOf, sameSong, isTake, once } from '../src/audio/official'
 
 export interface SourceItem { title: string; artist: string; duration: number }
 export interface ImportResult { name: string; tracks: Track[]; missed: SourceItem[] }
@@ -60,7 +63,8 @@ export function score(item: SourceItem, t: Track): number {
   const titleHit = want.size ? got.filter((w) => want.has(w)).length / want.size : 0
   const artistHit = norm(t.artist).includes(norm(item.artist).split(' ')[0] ?? '') ? 1 : 0
   const gap = item.duration && t.duration ? Math.abs(item.duration - t.duration) : 30
-  return titleHit * 2 + artistHit + (gap <= 3 ? 1.5 : gap <= 10 ? 0.8 : 0)
+  const other = isTake(t.title) !== isTake(item.title) ? 1.5 : 0 // a live or a remix nobody asked for
+  return titleHit * 2 + artistHit + (gap <= 3 ? 1.5 : gap <= 10 ? 0.8 : gap > 45 ? -1 : 0) - other
 }
 
 async function match(item: SourceItem): Promise<Track | null> {
@@ -70,33 +74,6 @@ async function match(item: SourceItem): Promise<Track | null> {
   return score(item, best) >= 2 ? best : null
 }
 
-// Words that only describe the upload, and words that make it another recording.
-const LABELS = /\b(clip|video|videoclip|audio|visuali[sz]er|lyrics?|paroles|officiel(le)?|official|music|hd|hq|4k|explicit|radio edit|(single|album) version|remaster(ed|ise)?)\b/g
-const VERSIONS = /\b(live|remix|mix|acoustic|acoustique|instrumental|karaoke|slowed|sped up|reverb|nightcore|cover|reprise|demo|unplugged|sessions?|medley|mashup|edit|extended|a ?cappella|orchestral|piano|version|freestyle|en concert|parody|parodie|part|pt|\d+)\b/g
-const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-const names = (t: { artist: string }) => t.artist.split(/, | & | et | x /i).map((n) => plain(n).replace(/ ?vevo$/, '')).filter(Boolean)
-
-function titleOf(t: { title: string; artist: string }) {
-  const who = names(t)
-  // "Artist - Title", as uploads are often named.
-  const dash = t.title.split(/\s[-–—]\s/)
-  const title = dash.length > 1 && who.some((n) => plain(dash[0]).includes(n)) ? dash.slice(1).join(' ') : t.title
-  const noFeat = title.replace(/[([](feat|ft|avec|with|prod)\b[^)\]]*[)\]]/gi, ' ').replace(/\s(feat|ft|prod)\b\.?.*$/i, ' ')
-  const all = plain(noFeat).replace(LABELS, ' ')
-  const core = plain(plain(noFeat.replace(/\(.*?\)|\[.*?\]/g, ' ')).replace(LABELS, ' ')) || plain(noFeat)
-  return { core, versions: [...new Set(all.match(VERSIONS) ?? [])].sort().join() }
-}
-
-/** A music video and its song: same title, an artist in common, same version (live, remix…) and a length that fits
- *  (videos add intros and scenes). */
-function sameSong(clip: Track, song: Track): boolean {
-  const a = titleOf(clip)
-  const b = titleOf(song)
-  const who = new Set(names(clip))
-  return a.core === b.core && a.versions === b.versions && names(song).some((n) => who.has(n))
-    && song.duration > 0 && (!clip.duration || (song.duration <= clip.duration + 30 && song.duration >= clip.duration * 0.55))
-}
-
 /** The song of a music video among search results. null when unsure: the video plays rather than a wrong song. */
 export function pickSong(clip: Track, songs: Track[]): Track | null {
   const gap = (t: Track) => Math.abs(t.duration - clip.duration)
@@ -104,13 +81,35 @@ export function pickSong(clip: Track, songs: Track[]): Track | null {
   return fits.length ? fits.reduce((a, b) => (gap(b) < gap(a) ? b : a)) : null
 }
 
+// Music video -> its song, kept between sessions: one found once is never searched again. "No song" is asked again after
+// 3 days (it may be out by then), a song after 60 (it may be gone).
+let songsFile = ''
+let songs: Record<string, { song: Track | null; at: number }> = {}
+let saving: ReturnType<typeof setTimeout> | undefined
+export function initSongs(userData: string) {
+  songsFile = path.join(userData, 'songs.json')
+  try { songs = JSON.parse(fs.readFileSync(songsFile, 'utf8')) } catch { /* first run */ }
+}
+function keepSong(id: string, song: Track | null) {
+  delete songs[id]
+  songs[id] = { song, at: Date.now() }
+  const ids = Object.keys(songs)
+  for (const k of ids.slice(0, Math.max(0, ids.length - 2000))) delete songs[k]
+  if (songsFile) saving ??= setTimeout(() => { saving = undefined; fs.writeFile(songsFile, JSON.stringify(songs), () => {}) }, 2000)
+  return song
+}
+
 /** The song to play instead of this id, when it is a music video. */
 export async function songOf(id: string): Promise<Track | null> {
+  const known = Object.hasOwn(songs, id) ? songs[id] : undefined
+  if (known && Date.now() - known.at < (known.song ? 60 : 3) * 86_400_000) return known.song
   const seen = videos.get(id)
   const info = seen?.duration ? seen : await trackInfo(id) // home and artist cards carry no length
-  if (!info?.video) return null
+  if (!info) return null
+  if (!info.video) return keepSong(id, null)
   const { core } = titleOf(info)
-  return pickSong(info, await search(`${core} ${info.artist.split(',')[0]}`))
+  const found = await search(`${core} ${info.artist.split(',')[0]}`)
+  return found.length ? keepSong(id, pickSong(info, found)) : null
 }
 
 /** The music video of a song among search results (best first); one that only shows the cover or the words comes last. */
@@ -133,7 +132,7 @@ export async function importLink(raw: string, onProgress: (done: number, total: 
   if (link.service === 'youtube') {
     const page = await collection(link.id)
     onProgress(page.tracks.length, page.tracks.length)
-    return { name: page.title, tracks: page.tracks, missed: [] }
+    return { name: page.title, tracks: once(page.tracks), missed: [] }
   }
   const src = link.service === 'spotify' ? await spotify(link.kind, link.id) : await deezer(link.kind, link.id)
   const out: (Track | null)[] = new Array(src.items.length).fill(null)
@@ -149,7 +148,7 @@ export async function importLink(raw: string, onProgress: (done: number, total: 
   await Promise.all(Array.from({ length: 4 }, worker))
   return {
     name: src.name,
-    tracks: out.filter((t): t is Track => t !== null),
+    tracks: once(out.filter((t): t is Track => t !== null)),
     missed: src.items.filter((_, i) => !out[i]),
   }
 }

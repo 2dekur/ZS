@@ -5,6 +5,7 @@ import type { Play } from '../audio/insights'
 import { tr } from '../i18n'
 import { fileStorage } from './storage'
 import { primaryArtist, takeOut, putBack } from '../audio/algo'
+import { once, credit } from '../audio/official'
 
 const persist = <T,>(key: string, init: T) => atomWithStorage<T>(`zs.${key}`, init, fileStorage, { getOnInit: true })
 
@@ -153,6 +154,24 @@ export const patchTrackAtom = atom(null, (get, set, { id, patch }: { id: string;
   if (has(c.tracks)) set(contextAtom, { ...c, tracks: c.tracks.map(fix) })
 })
 
+/** Songs saved by older versions: their guests move from the title to the artists, once. Only what changes is written. */
+export const creditSavedAtom = atom(null, (get, set) => {
+  const all = <T extends Track>(list: T[]) => { const next = list.map(credit); return next.some((t, i) => t !== list[i]) ? next : list }
+  for (const a of [likedAtom, recentAtom, userQueueAtom]) if (all(get(a)) !== get(a)) set(a, all(get(a)))
+  const plays = all(get(playsAtom))
+  if (plays !== get(playsAtom)) set(playsAtom, plays)
+  const lists = get(playlistsAtom).map((p) => { const tracks = all(p.tracks); return tracks === p.tracks ? p : { ...p, tracks } })
+  if (lists.some((p, i) => p !== get(playlistsAtom)[i])) set(playlistsAtom, lists)
+  const c = get(contextAtom)
+  if (all(c.tracks) !== c.tracks) set(contextAtom, { ...c, tracks: all(c.tracks) })
+  const original = get(originalContextAtom)
+  if (original && all(original) !== original) set(originalContextAtom, all(original))
+  const cur = get(currentTrackAtom)
+  if (cur && credit(cur) !== cur) set(currentTrackAtom, credit(cur))
+  const home = get(homeCacheAtom)
+  if (home?.shelves.some((s) => all(s.tracks) !== s.tracks)) set(homeCacheAtom, { ...home, shelves: home.shelves.map((s) => ({ ...s, tracks: all(s.tracks) })) })
+})
+
 /** Puts the real song in place of its music video, wherever the video is saved. The video's id is kept in `clip`. */
 export const songForClipAtom = atom(null, (get, set, { id, song }: { id: string; song: Track }) => {
   set(patchTrackAtom, { id, patch: { albumId: undefined, artistId: undefined, artistIds: undefined, ...song, video: undefined, clip: id } })
@@ -160,9 +179,13 @@ export const songForClipAtom = atom(null, (get, set, { id, song }: { id: string;
   // The song was already there next to its video: one copy is enough.
   for (const a of [recentAtom, likedAtom]) {
     const list = get(a)
-    const once = list.filter((t, i) => list.findIndex((x) => x.id === t.id) === i)
-    if (once.length < list.length) set(a, once)
+    const one = list.filter((t, i) => list.findIndex((x) => x.id === t.id) === i)
+    if (one.length < list.length) set(a, one)
   }
+  const c = get(contextAtom)
+  const head = c.tracks.slice(0, c.index + 1)
+  const rest = once(c.tracks.slice(c.index + 1), [...head, ...get(userQueueAtom)])
+  if (head.length + rest.length < c.tracks.length) set(contextAtom, { ...c, tracks: [...head, ...rest] })
 })
 
 function shuffled<T>(arr: T[]): T[] {
@@ -187,9 +210,15 @@ function setCurrent(get: Getter, set: Setter, track: Track, fromQueue: boolean, 
 }
 
 // --- playback ---
-/** Plays a list in order (album, playlist, liked songs). Your own queue is kept. */
-export const playContextAtom = atom(null, (get, set, { tracks, index, name }: { tracks: Track[]; index: number; name: string }) => {
-  if (!tracks[index]) return
+/** Plays a list in order (album, playlist, liked songs), each song once. Your own queue is kept. */
+export const playContextAtom = atom(null, (get, set, p: { tracks: Track[]; index: number; name: string }) => {
+  const { name } = p
+  const first = p.tracks[p.index]
+  if (!first) return
+  // The song you clicked stays where it is, its copies go.
+  const before = once(p.tracks.slice(0, p.index), [first])
+  const tracks = [...before, first, ...once(p.tracks.slice(p.index + 1), [...before, first])]
+  const index = before.length
   if (get(shuffleAtom)) {
     set(contextAtom, { name, tracks: [tracks[index], ...shuffled(tracks.filter((_, i) => i !== index))], index: 0 })
     set(originalContextAtom, tracks)
@@ -209,10 +238,8 @@ export const playMixAtom = atom(null, (get, set, track: Track) => {
 
 export const appendContextAtom = atom(null, (get, set, tracks: Track[]) => {
   const c = get(contextAtom)
-  const seen = new Set([...c.tracks, ...get(userQueueAtom)].map((t) => t.id))
   const cur = get(currentTrackAtom)
-  if (cur) seen.add(cur.id)
-  const fresh = tracks.filter((t) => !seen.has(t.id))
+  const fresh = once(tracks, [...c.tracks, ...get(userQueueAtom), ...(cur ? [cur] : [])])
   if (fresh.length) set(contextAtom, { ...c, tracks: [...c.tracks, ...fresh] })
   return fresh.length
 })
@@ -258,7 +285,14 @@ const enqueue = (get: Getter, set: Setter, tracks: Track[], first: boolean) => {
     if (tracks.length === 1) return set(playMixAtom, tracks[0])
     return set(playContextAtom, { tracks, index: 0, name: '' })
   }
-  set(userQueueAtom, first ? [...tracks, ...get(userQueueAtom)] : [...get(userQueueAtom), ...tracks])
+  // A song waits once: already in your queue it moves up (play next) or stays (add), and what follows drops its copy.
+  const q = get(userQueueAtom)
+  tracks = first ? once(tracks) : once(tracks, q)
+  if (!tracks.length) return set(showToastAtom, tr('toast.inQueue'))
+  set(userQueueAtom, first ? [...tracks, ...once(q, tracks)] : [...q, ...tracks])
+  const c = get(contextAtom)
+  const rest = once(c.tracks.slice(c.index + 1), tracks)
+  if (c.index + 1 + rest.length < c.tracks.length) set(contextAtom, { ...c, tracks: [...c.tracks.slice(0, c.index + 1), ...rest] })
   window.zsound.prefetch(tracks[0].id)
   set(showToastAtom, tracks.length > 1
     ? tr(first ? 'toast.playingNextN' : 'toast.addedQueueN', { n: tracks.length })
@@ -283,30 +317,35 @@ export const jumpContextAtom = atom(null, (get, set, pos: number) => {
 
 // Every removal below can be undone from its toast for a few seconds. Undo puts the songs back into the list as it is
 // by then (the next song may have started), it never restores an old copy over newer changes.
-const cutQueue = (get: Getter, set: Setter, gone: (i: number) => boolean, msg: string) => {
+type Undo = (() => void) | undefined
+const sayCut = (set: Setter, msg: string, ...undo: Undo[]) => {
+  if (undo.some(Boolean)) set(showToastAtom, msg, () => undo.forEach((u) => u?.()))
+}
+const cutQueue = (get: Getter, set: Setter, gone: (i: number) => boolean): Undo => {
   const { kept, removed } = takeOut<Track>(get(userQueueAtom), (_, i) => gone(i))
   if (!removed.length) return
   set(userQueueAtom, kept)
-  set(showToastAtom, msg, () => set(userQueueAtom, putBack(get(userQueueAtom), removed)))
+  return () => set(userQueueAtom, putBack(get(userQueueAtom), removed))
 }
-const cutUpcoming = (get: Getter, set: Setter, gone: (i: number) => boolean, msg: string, all = false) => {
+const cutUpcoming = (get: Getter, set: Setter, gone: (i: number) => boolean, all = false): Undo => {
   const before = get(contextAtom)
   const original = get(originalContextAtom)
   const { kept, removed } = takeOut<Track>(before.tracks, (_, i) => i > before.index && gone(i))
   if (!removed.length) return
   set(contextAtom, { ...before, tracks: kept, ...(all ? { mixSeed: undefined } : {}) })
   if (all) set(originalContextAtom, null)
-  set(showToastAtom, msg, () => {
+  return () => {
     const c = get(contextAtom)
     if (c.name !== before.name || c.tracks[0]?.id !== before.tracks[0]?.id) return // another list plays now
     set(contextAtom, { ...c, tracks: putBack(c.tracks, removed, c.index + 1), mixSeed: before.mixSeed })
     if (all && !get(originalContextAtom)) set(originalContextAtom, original)
-  })
+  }
 }
-export const removeQueuedAtom = atom(null, (get, set, i: number) => cutQueue(get, set, (j) => j === i, tr('toast.queueRemoved')))
-export const removeUpcomingAtom = atom(null, (get, set, pos: number) => cutUpcoming(get, set, (j) => j === pos, tr('toast.queueRemoved')))
-export const clearQueueAtom = atom(null, (get, set) => cutQueue(get, set, () => true, tr('toast.queueCleared')))
-export const clearUpcomingAtom = atom(null, (get, set) => cutUpcoming(get, set, () => true, tr('toast.queueCleared'), true))
+export const removeQueuedAtom = atom(null, (get, set, i: number) => sayCut(set, tr('toast.queueRemoved'), cutQueue(get, set, (j) => j === i)))
+export const removeUpcomingAtom = atom(null, (get, set, pos: number) => sayCut(set, tr('toast.queueRemoved'), cutUpcoming(get, set, (j) => j === pos)))
+export const clearQueueAtom = atom(null, (get, set) => sayCut(set, tr('toast.queueCleared'), cutQueue(get, set, () => true)))
+/** Everything that was going to play: your queue and the list after it. */
+export const clearAllAtom = atom(null, (get, set) => sayCut(set, tr('toast.queueCleared'), cutQueue(get, set, () => true), cutUpcoming(get, set, () => true, true)))
 
 export const toggleShuffleAtom = atom(null, (get, set) => {
   const on = !get(shuffleAtom)
@@ -361,20 +400,19 @@ export const setLikedAtom = atom(null, (get, set, { tracks, on }: { tracks: Trac
 export const toggleLikeAtom = atom(null, (get, set, track: Track) => set(setLikedAtom, { tracks: [track], on: !get(likedIdsAtom).has(track.id) }))
 
 export const pushRecentAtom = atom(null, (get, set, track: Track) => {
-  set(recentAtom, [track, ...get(recentAtom).filter((t) => t.id !== track.id)].slice(0, 50))
+  set(recentAtom, [track, ...once(get(recentAtom), [track])].slice(0, 50))
 })
 
 export const createPlaylistAtom = atom(null, (get, set, { name, tracks = [] }: { name: string; tracks?: Track[] }) => {
   const id = `pl_${Date.now().toString(36)}`
-  set(playlistsAtom, [...get(playlistsAtom), { id, name: name.trim() || tr('lib.newPlaylist'), tracks, createdAt: Date.now() }])
+  set(playlistsAtom, [...get(playlistsAtom), { id, name: name.trim() || tr('lib.newPlaylist'), tracks: once(tracks), createdAt: Date.now() }])
   return id
 })
 
 export const addToPlaylistAtom = atom(null, (get, set, { id, tracks }: { id: string; tracks: Track[] }) => {
   const pl = get(playlistsAtom).find((p) => p.id === id)
   if (!pl) return
-  const seen = new Set(pl.tracks.map((t) => t.id))
-  const fresh = tracks.filter((t) => !seen.has(t.id) && seen.add(t.id))
+  const fresh = once(tracks, pl.tracks)
   if (!fresh.length) return set(showToastAtom, tr('toast.already', { p: pl.name }))
   set(playlistsAtom, get(playlistsAtom).map((p) => (p.id === id ? { ...p, tracks: [...p.tracks, ...fresh] } : p)))
   set(showToastAtom, fresh.length > 1 ? tr('toast.addedPlaylistN', { n: fresh.length, p: pl.name }) : tr('toast.addedPlaylist', { p: pl.name }))

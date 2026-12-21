@@ -89,6 +89,12 @@ assert.deepEqual(parseLrc('[00:24.09] Last night\n[00:10.00][01:00.50] Hook\n[ar
   assert.equal(edgesFromSamples(song(0, 20, 1), rate).tail, 21, 'a 1 s tail is a fade, not silence: plays to the end')
   assert.equal(edgesFromSamples(song(8, 20, 0), rate).head, 0, 'more than 5 s of intro is on purpose: kept')
   assert.deepEqual(edgesFromSamples(new Float32Array(5 * rate), rate), { head: 0, tail: 5, duration: 5 })
+  // A minute of blank at the end is cut, measured or not; a normal song plays to its end.
+  const { soundEnd } = await import('../src/audio/edges.ts')
+  assert.ok(Math.abs(soundEnd(edgesFromSamples(song(0, 20, 60), rate), 80, 0) - 20.3) < 0.01)
+  assert.equal(soundEnd(undefined, 240, 180), 182, 'not measured yet: the official length is the limit')
+  assert.equal(soundEnd({ head: 0, tail: 180.4, duration: 180.4 }, 180.4, 180), 180.4)
+  assert.equal(soundEnd(undefined, 200, 0), 200)
 }
 
 {
@@ -411,6 +417,29 @@ assert.equal(pickSong(t('v', 'Solo [Official Music Video]', 'XVEVO', 200), [t('a
 const song = t('s', 'Dedans', 'L2B', 174)
 assert.equal(pickClip(song, [t('x', 'Daytona', 'L2B', 191), t('y', 'Dedans (Audio officiel)', 'L2B', 174), t('z', 'Dedans (Clip officiel)', 'L2B', 238)])?.id, 'z')
 assert.equal(pickClip(song, [t('x', 'Dedans (Live)', 'L2B', 180), t('y', 'Dedans', 'Autre', 174)]), null)
+
+// Official songs first, unless another take is asked for; the same song is listed once.
+const { official, once, isTake, songKey, credit } = await import('../src/audio/official.ts')
+const idsOf = (list: { id: string }[]) => list.map((x) => x.id).join('')
+const hits = [t('a', 'Djadja (Remix)', 'Aya Nakamura'), t('b', 'Djadja', 'Aya Nakamura'), t('c', 'Djadja (Live à Bercy)', 'Aya Nakamura'), t('d', 'Djadja (Official Audio)', 'Aya Nakamura, X', 183), t('e', 'Djadja', 'Autre')]
+assert.equal(idsOf(official('djadja', hits)), 'beac')
+assert.equal(idsOf(official('djadja remix', hits)), 'abce')
+for (const [title, take] of [['Live Your Life', false], ['Alive', false], ['Song - Live at Wembley', true], ['Song [Slowed + Reverb]', true], ['Undercover', false], ['Song (Clip officiel)', true]] as const) assert.equal(isTake(title), take, title)
+assert.equal(idsOf(once([t('a', 'Intro', 'X', 60), t('b', 'Intro', 'X', 95), t('c', 'Intro', 'X', 61), t('a', 'Intro', 'X', 60)])), 'ab', 'two different intros stay')
+assert.equal(idsOf(once([t('a', 'Bébé', 'Nino'), t('b', 'Autre', 'Nino')], [t('z', 'Bebe (feat. X)', 'NINO')])), 'b')
+assert.equal(once([t('a', 'Solo', 'X'), { ...t('Lfile', 'Solo', 'X'), thumbnail: 'zsa://cover/Lfile' }]).length, 2, 'a file on this PC is not the stream')
+assert.notEqual(songKey(t('', '÷', 'Ed')), songKey(t('', '×', 'Ed')))
+// Everyone on the song is in its artist line, not in the title.
+const named = (title: string, artist: string) => { const c = credit(t('', title, artist)); return `${c.title} / ${c.artist}` }
+assert.equal(named('Qui sait ? (avec ElGrandeToto)', 'Niro'), 'Qui sait ? / Niro, ElGrandeToto')
+assert.equal(named('Solo (feat. A, B & C) [Remix]', 'X'), 'Solo [Remix] / X, A, B, C')
+assert.equal(named('Solo ft. Gambi', 'X, Gambi'), 'Solo / X, Gambi')
+assert.equal(named('Djaksparo Feat. Gambi - Scuba (Clip officiel)', 'Djaksparo'), 'Djaksparo Feat. Gambi - Scuba (Clip officiel) / Djaksparo')
+assert.equal(named('Nuit (avec La Fouine & The Weeknd)', 'X'), 'Nuit / X, La Fouine, The Weeknd')
+for (const title of ['Stay (With Me)', 'Smile (With a Friend)', 'Danser (avec toi)', 'Dance With Somebody', 'Left Side']) assert.equal(named(title, 'X'), `${title} / X`)
+assert.deepEqual(credit({ ...t('', 'A (avec B)', 'X'), artistId: 'UCx' }).artistIds, ['UCx', ''])
+// Importing a playlist: a live nobody asked for loses to the song.
+assert.ok(score(item, t('x', 'Housewife', 'Tate McRae', 212)) > score(item, t('y', 'Housewife (Live)', 'Tate McRae', 209)))
 
 // Small updates: 0.1.7 < 0.1.71 < 0.1.72 < 0.1.8 < 0.2.0.
 const order = ['0.1.7', '0.1.71', '0.1.72', '0.1.8', '0.1.9', '0.2.0', '1.0.0']

@@ -16,6 +16,11 @@ const NAV = [
   { kind: 'stats', key: 'nav.stats', Icon: ChartNoAxesColumn },
 ] as const
 
+function Count({ n }: { n: number }) {
+  const t = useT()
+  return <span title={t('lib.songs', { n })} className="pr-1.5 text-xs text-zs-muted tabular-nums">{n || ''}</span>
+}
+
 export default function Sidebar() {
   const view = useAtomValue(viewAtom)
   const navigate = useSetAtom(navigateAtom)
@@ -39,11 +44,9 @@ export default function Sidebar() {
       {...trackDrop((tr) => addToPlaylist({ id: p.id, tracks: [tr] }), hover(p.id))}
       className={`lib-item group ${is({ kind: 'playlist', id: p.id }) ? 'active' : ''} ${over === p.id ? 'drop-on' : ''}`}
     >
-      <Cover src={p.cover ?? p.tracks[0]?.thumbnail} size={96} className="w-9 h-9" rounded="rounded-lg" />
-      <div className="min-w-0 text-left">
-        <div className="text-sm text-zs-text truncate hl">{p.name}</div>
-        <div className="text-xs text-zs-muted">{t('lib.songs', { n: p.tracks.length })}</div>
-      </div>
+      <Cover src={p.cover ?? p.tracks[0]?.thumbnail} size={96} className="w-8 h-8" rounded="rounded-lg" />
+      <span className="flex-1 min-w-0 text-left text-sm text-zs-text truncate hl">{p.name}</span>
+      <Count n={p.tracks.length} />
     </button>
   )
 
@@ -61,9 +64,10 @@ export default function Sidebar() {
         </button>
       ))}
 
-      <div className="mt-4 mb-1 px-3 flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-zs-muted uppercase tracking-widest">{t('nav.yourMusic')}</span>
-        <button type="button" title={t('lib.newPlaylist')} aria-label={t('lib.newPlaylist')} onClick={newPlaylist} className="text-zs-muted hover:text-zs-text">
+      <div className="h-px mx-3 my-3 bg-white/[0.07]" />
+      <div className="pl-3 pr-1.5 flex items-center justify-between">
+        <span className="text-[13px] font-medium text-zs-muted">{t('nav.yourMusic')}</span>
+        <button type="button" title={t('lib.newPlaylist')} aria-label={t('lib.newPlaylist')} onClick={newPlaylist} className="w-7 h-7 rounded-full flex items-center justify-center text-zs-muted hover:text-zs-text hover:bg-white/[0.07] transition-colors">
           <Plus className="w-4 h-4" />
         </button>
       </div>
@@ -75,20 +79,18 @@ export default function Sidebar() {
           {...trackDrop((tr) => (likedIds.has(tr.id) ? toast(t('toast.alreadyLiked')) : toggleLike(tr)), hover('liked'))}
           className={`lib-item group ${is({ kind: 'liked' }) ? 'active' : ''} ${over === 'liked' ? 'drop-on' : ''}`}
         >
-          <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg, rgb(var(--accent)), rgb(var(--accent-deep)))' }}>
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg, rgb(var(--accent)), rgb(var(--accent-deep)))' }}>
             <Heart className="w-4 h-4 text-white" fill="currentColor" />
           </div>
-          <div className="min-w-0 text-left">
-            <div className="text-sm text-zs-text truncate hl">{t('lib.liked')}</div>
-            <div className="text-xs text-zs-muted">{t('lib.songs', { n: liked.length })}</div>
-          </div>
+          <span className="flex-1 min-w-0 text-left text-sm text-zs-text truncate hl">{t('lib.liked')}</span>
+          <Count n={liked.length} />
         </button>
         {playlists.filter((p) => !p.folder).map(item)}
         {/* Playlist folders: collapsible groups. */}
         {[...new Set(playlists.map((p) => p.folder).filter((f): f is string => !!f))].sort().map((folder) => (
           <div key={folder}>
             <button type="button" onClick={() => setClosed((c) => ({ ...c, [folder]: !c[folder] }))} className="lib-item group">
-              <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(255,255,255,0.06)' }}>
+              <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(255,255,255,0.06)' }}>
                 <Folder className="w-4 h-4 text-zs-accent-light" />
               </div>
               <div className="min-w-0 flex-1 text-left text-sm text-zs-text truncate hl">{folder}</div>

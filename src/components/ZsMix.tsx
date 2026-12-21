@@ -12,8 +12,6 @@ import { Cover, Skeleton, DownloadAll } from './ui'
 import { useT } from '../i18n'
 import type { Track } from '../types'
 
-const COLORS = ['#2a5bf0', '#1c3fb8', '#4a63e0', '#2d3f8f', '#3b4fc9', '#1f5fb0']
-
 /** The Z of the Zsound app icon (same shape as build/icon.svg). */
 export function ZsLogo({ className = 'w-4 h-4' }: { className?: string }) {
   return (
@@ -52,16 +50,13 @@ function getMix(seed: Track): Promise<Track[]> {
   return p
 }
 
-export function ZsMixCover({ seed, n, className = 'w-full aspect-square', rounded = 'rounded-xl', big = false }: {
-  seed: Track; n: number; className?: string; rounded?: string; big?: boolean
+export function ZsMixCover({ seed, className = 'w-full aspect-square', rounded = 'rounded-xl', big = false }: {
+  seed: Track; className?: string; rounded?: string; big?: boolean
 }) {
-  const color = COLORS[(n - 1) % COLORS.length]
   return (
     <div className={`relative overflow-hidden flex-shrink-0 ${rounded} ${className}`}>
       <Cover src={seed.thumbnail} size={big ? 544 : 320} className="cover-zoom w-full h-full" rounded="rounded-none" />
-      <div className="absolute inset-0" style={{ background: `linear-gradient(to top, ${color}f2 0%, ${color}70 38%, transparent 68%)` }} />
-      <ZsLogo className={`absolute text-white drop-shadow ${big ? 'top-4 left-4 w-6 h-6' : 'top-2.5 left-2.5 w-4 h-4'}`} />
-      <div className={`absolute text-white font-semibold leading-tight drop-shadow ${big ? 'left-5 bottom-4 text-3xl' : 'left-3 bottom-2.5 text-lg'}`}>ZS Mix {n}</div>
+      <ZsLogo className={`absolute text-white/60 drop-shadow ${big ? 'top-3 left-3 w-5 h-5' : 'top-2.5 left-2.5 w-3.5 h-3.5'}`} />
     </div>
   )
 }
@@ -81,7 +76,7 @@ function ZsMixCard({ seed, n }: { seed: Track; n: number }) {
       onMouseEnter={() => { getMix(seed); window.zsound.prefetch(seed.id) }}
     >
       <div className="relative mb-2 overflow-hidden rounded-xl">
-        <ZsMixCover seed={seed} n={n} />
+        <ZsMixCover seed={seed} />
         <button
           type="button"
           aria-label={t('player.play')}
@@ -91,7 +86,8 @@ function ZsMixCard({ seed, n }: { seed: Track; n: number }) {
           <Play className="w-4 h-4 ml-0.5" fill="currentColor" />
         </button>
       </div>
-      <div className="text-xs text-zs-muted line-clamp-2">{t('zs.with', { a: seed.artist.split(',')[0] })}</div>
+      <div className="text-sm text-zs-text truncate hl">ZS Mix {n}</div>
+      <div className="text-xs text-zs-muted truncate">{t('zs.with', { a: seed.artist.split(',')[0] })}</div>
     </div>
   )
 }
@@ -140,7 +136,7 @@ export function ZsMixView({ n }: { n: number }) {
   return (
     <div className="view-pad view-in">
       <Header
-        cover={<ZsMixCover seed={seed} n={n} big className="w-48 h-48 shadow-2xl" rounded="rounded-2xl" />}
+        cover={<ZsMixCover seed={seed} big className="w-48 h-48 shadow-2xl" rounded="rounded-2xl" />}
         kind={t('zs.kind')}
         title={name}
         name={name}

@@ -2,14 +2,15 @@ import { getDefaultStore } from 'jotai'
 import * as engine from './engine'
 import { buildMix, pickSeeds, primaryArtist, interleave, type Profile } from './algo'
 import { localDay } from './insights'
-import { analyze, edgesOf } from './edges'
+import { analyze, edgesOf, soundEnd } from './edges'
+import { songKey, once } from './official'
 import { actionFor, comboOf } from './keys'
 import {
   currentTrackAtom, isPlayingAtom, isBufferingAtom, streamMetaAtom, playTokenAtom, settingsAtom,
   volumeAtom, mutedAtom, repeatAtom, nextAtom, prevAtom, appendContextAtom, pushRecentAtom, showToastAtom,
   contextAtom, upcomingAtom, likedAtom, recentAtom, skipsAtom, recordSkipAtom, navigateAtom,
   recordPlayAtom, sleepAtom, downloadsAtom, nowPlayingOpenAtom, autoMixAtom, playlistsAtom, karaokeAtom, originalContextAtom,
-  userQueueAtom, jumpContextAtom, patchTrackAtom, songForClipAtom, clipAtom,
+  userQueueAtom, jumpContextAtom, patchTrackAtom, creditSavedAtom, songForClipAtom, clipAtom,
 } from '../store/player'
 import { langAtom, tr } from '../i18n'
 import type { Track } from '../types'
@@ -129,14 +130,32 @@ function useSong(t: Track, song: Track | null) {
   if (playing && loadedId === t.id) loadCurrent({ fresh: false })
 }
 
+// The best source of a song: its lossless file when you have it on this PC (no stream is lossless), else the stream.
+let files: Track[] = []
+const sources = new Map<string, string>() // song id -> what is loaded for it
+function soundOf(t: Track): string {
+  let id = sources.get(t.id)
+  if (!id) {
+    const key = songKey(t)
+    id = files.find((f) => Math.abs(f.duration - t.duration) <= 5 && songKey(f) === key)?.id ?? t.id
+    sources.set(t.id, id)
+  }
+  return id
+}
+const readFiles = () => window.zsound.localList().then((list) => { files = list.filter((f) => f.lossless); sources.clear() }).catch(() => {})
+
 function prefetchAhead() {
   // Songs saved by older versions don't say whether they are videos: only the very next one is worth asking about.
   store.get(upcomingAtom).slice(0, 3).forEach((t, i) => { if (t.video || i === 0) void songFor(t).then((song) => useSong(t, song)) })
-  for (const t of store.get(upcomingAtom).slice(0, 3)) window.zsound.prefetch(t.id)
-  // Load the whole next track once the current one has a head start, so skipping is instant.
+  for (const t of store.get(upcomingAtom).slice(0, 3)) window.zsound.prefetch(soundOf(t))
+  // Load the whole next track once the current one has a head start, then the one after it: skipping is instant, twice.
   const nxt = nextTrack()
+  const after = store.get(upcomingAtom)[1]
   clearTimeout(preloadTimer)
-  if (nxt) preloadTimer = setTimeout(() => window.zsound.preload(nxt.id), 600)
+  if (nxt) preloadTimer = setTimeout(() => {
+    window.zsound.preload(soundOf(nxt))
+    if (after) preloadTimer = setTimeout(() => window.zsound.preload(soundOf(after)), 4000)
+  }, 600)
 }
 
 function updateMediaSession(t: Track) {
@@ -206,7 +225,7 @@ function loadCurrent({ startAt = 0, fresh = true } = {}) {
     return
   }
   const quality = settings().quality
-  const id = store.get(clipAtom) ?? t.id // what is heard: the song, or its music video
+  const id = store.get(clipAtom) ?? soundOf(t) // what is heard: the song, or its music video
   loadedId = id
   loadedQuality = quality
   store.set(streamMetaAtom, null)
@@ -256,7 +275,7 @@ function switchTo(clip: string | null) {
   const t = store.get(currentTrackAtom)
   if (!t || store.get(clipAtom) === clip) return
   store.set(clipAtom, clip)
-  const id = clip ?? t.id
+  const id = clip ?? soundOf(t)
   if (loadedId === id) return // a video without its own song: the same sound
   const { currentTime, duration } = el()
   // The length of the other one is only known once loaded.
@@ -318,25 +337,29 @@ function onTime() {
   if (store.get(isPlayingAtom)) countListen()
   const sleep = store.get(sleepAtom)
   if (sleep.at && Date.now() >= sleep.at) return sleepNow()
-  if (!Number.isFinite(e.duration) || !store.get(isPlayingAtom) || store.get(repeatAtom) === 'one' || sleep.endOfTrack) return
+  if (!Number.isFinite(e.duration) || !store.get(isPlayingAtom)) return
   const left = e.duration - e.currentTime
   const fade = Math.min(12, Math.max(0, settings().crossfade ?? 0))
   const cur = store.get(currentTrackAtom)
   const nxt = nextTrack()
-  if (!nxt || (e.currentTime < 0.5 && left > fade + 12)) return
+  if (!cur || (e.currentTime < 0.5 && left > fade + 12)) return
   const quality = settings().quality
-  const heard = store.get(clipAtom) ?? cur?.id
-  if (heard) void analyze(heard, quality).then(() => engine.refreshLevel(heard))
-  if (!engine.has(nxt.id)) {
-    void analyze(nxt.id, quality).then(() => engine.refreshLevel(nxt.id))
-    engine.arm(nxt.id, quality)
-    window.zsound.streamInfo(nxt.id, quality).then((m) => engine.setStreamMeta(nxt.id, m))
+  const heard = store.get(clipAtom) ?? soundOf(cur)
+  void analyze(heard, quality).then(() => engine.refreshLevel(heard))
+  // Silent outro, even minutes of it: the song is over before its file is. Hand over when the sound really stops.
+  const end = soundEnd(edgesOf(heard), e.duration, heard === cur.id && !cur.thumbnail.startsWith('zsa://') ? cur.duration : 0)
+  if (!nxt || store.get(repeatAtom) === 'one' || sleep.endOfTrack) {
+    if (e.currentTime >= end && left > 0.3) e.currentTime = e.duration // its "ended" does the rest
     return
   }
-  if (left > fade + 12) return
-  // Silent outro: the song is over before its file is. Hand over when the sound really stops.
-  const edge = heard ? edgesOf(heard) : undefined
-  if (edge && edge.tail < edge.duration && e.currentTime >= edge.tail - fade && handoffSeconds === null) {
+  const soon = soundOf(nxt)
+  if (!engine.has(soon)) {
+    void analyze(soon, quality).then(() => engine.refreshLevel(soon))
+    engine.arm(soon, quality)
+    window.zsound.streamInfo(soon, quality).then((m) => engine.setStreamMeta(soon, m))
+    return
+  }
+  if (end < e.duration && e.currentTime >= end - fade && handoffSeconds === null) {
     handoffSeconds = fade
     if (!store.set(nextAtom)) handoffSeconds = null
     return
@@ -352,6 +375,8 @@ function onError() {
   // First failure on a track: reload it silently where it was (fresh link, ZS Buffer refills).
   if (recovered !== loadedId) {
     recovered = loadedId
+    const t = store.get(currentTrackAtom)
+    if (t && sources.get(t.id) === loadedId) sources.set(t.id, t.id) // a file that is gone: back to the stream
     loadCurrent({ startAt: el().currentTime, fresh: false })
     return
   }
@@ -484,8 +509,7 @@ async function smartShuffle() {
   if (!original || original === shuffled || !settings().smartShuffle || store.get(contextAtom).mixSeed) return
   shuffled = original
   const seed = original[Math.floor(Math.random() * original.length)]
-  const known = new Set(original.map((t) => t.id))
-  const recs = (await buildMixFor(seed, 20).catch(() => [] as Track[])).filter((t) => !known.has(t.id))
+  const recs = once(await buildMixFor(seed, 20).catch(() => [] as Track[]), original)
   const c = store.get(contextAtom)
   // Still the same shuffled list (not turned off or replaced meanwhile)?
   if (!recs.length || store.get(originalContextAtom) !== original) return
@@ -514,6 +538,7 @@ export function startController() {
   if (started) return
   started = true
   migrateLegacyQueue()
+  store.set(creditSavedAtom)
 
   window.zsound.setLang(store.get(langAtom))
   store.sub(langAtom, () => window.zsound.setLang(store.get(langAtom)))
@@ -574,6 +599,8 @@ export function startController() {
   })
 
   window.addEventListener('beforeunload', commitListen)
+  requestIdleCallback(() => void readFiles(), { timeout: 3000 })
+  window.zsound.onLocalChanged(() => void readFiles())
 
   // Offline downloads: initial list, then live progress from the main process.
   window.zsound.downloads().then((list) => {

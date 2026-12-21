@@ -1,5 +1,6 @@
 // Zsound's own YouTube Music client (InnerTube). Runs on each user's machine:
 // no server, no API key, no shared quota.
+import { official, credit } from '../src/audio/official'
 
 export interface Track {
   id: string
@@ -166,7 +167,8 @@ function artistFields(rs: any[], fallback?: string, fallbackId?: string): Pick<T
 
 /** Music videos seen lately (official or uploaded by a user), as YouTube Music labels them. */
 export const videos = new Map<string, Track>()
-function noteVideo(t: Track, watchEndpoint: any): Track {
+function noteVideo(raw: Track, watchEndpoint: any): Track {
+  const t = credit(raw)
   const type = watchEndpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
   if (type !== 'MUSIC_VIDEO_TYPE_OMV' && type !== 'MUSIC_VIDEO_TYPE_UGC') return t
   t.video = true
@@ -224,10 +226,11 @@ export function search(query: string): Promise<Track[]> {
   return searchCache(`${client.hl}:${client.gl}:${q.toLowerCase()}`, async () => {
     const j = await call('search', { query: q, params: SONGS_ONLY })
     const sections = j.contents?.tabbedSearchResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? []
-    return sections
+    const found: Track[] = sections
       .flatMap((s: any) => s.musicShelfRenderer?.contents ?? [])
       .map((c: any) => parseListItem(c.musicResponsiveListItemRenderer))
       .filter(notNull)
+    return official(q, found)
   })
 }
 

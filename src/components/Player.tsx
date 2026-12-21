@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai'
 import {
   Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Volume2, Volume1, VolumeX,
   ListMusic, MicVocal, PictureInPicture2, Moon, Maximize2, Ellipsis,
@@ -14,12 +14,10 @@ import { next, previous, seek } from '../audio/controller'
 import { Cover, IconBtn, formatTime, useOpenMenu, ArtistLink, fileSpec, isHiRes } from './ui'
 import { useT } from '../i18n'
 
-export function Seekbar() {
+function useClock() {
   const [time, setTime] = useState(current().currentTime)
   const [duration, setDuration] = useState(current().duration || 0)
   const [buffered, setBuffered] = useState(0)
-  const [drag, setDrag] = useState<number | null>(null)
-  const barRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const onTime = () => {
@@ -33,6 +31,27 @@ export function Seekbar() {
     for (const [type, fn] of subs) events.addEventListener(type, fn)
     return () => { for (const [type, fn] of subs) events.removeEventListener(type, fn) }
   }, [])
+  return { time, duration, buffered }
+}
+
+/** Where the listener holds the progress bar (0 to 1): the times show that place before the song jumps there. */
+const dragAtom = atom<number | null>(null)
+
+function Clock({ total }: { total?: boolean }) {
+  const { time, duration } = useClock()
+  const drag = useAtomValue(dragAtom)
+  return (
+    <span className={`text-[11px] text-zs-muted w-10 shrink-0 tabular-nums ${total ? '' : 'text-right'}`}>
+      {formatTime(total ? duration : drag !== null ? drag * duration : time)}
+    </span>
+  )
+}
+
+/** Progress of the song. `edge`: a thin line on the player's own top edge; else a bar between its two times. */
+export function Seekbar({ edge = false }: { edge?: boolean }) {
+  const { time, duration, buffered } = useClock()
+  const [drag, setDrag] = useAtom(dragAtom)
+  const barRef = useRef<HTMLDivElement>(null)
 
   const pctAt = (clientX: number) => {
     const r = barRef.current!.getBoundingClientRect()
@@ -47,27 +66,24 @@ export function Seekbar() {
   const onUp = (e: React.PointerEvent) => {
     if (drag === null) return
     seek(pctAt(e.clientX) * duration)
-    setTime(pctAt(e.clientX) * duration)
+    events.dispatchEvent(new Event('timeupdate')) // the new place shows at once, even on pause
     setDrag(null)
   }
 
   const pct = drag ?? (duration ? time / duration : 0)
-  return (
-    <div className="flex items-center gap-2 w-full">
-      <span className="text-[11px] text-zs-muted w-10 text-right tabular-nums">{formatTime(drag !== null ? drag * duration : time)}</span>
-      <div ref={barRef} className="group relative flex-1 h-4 flex items-center cursor-pointer" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}>
-        {/* Moved with transforms: four updates a second, none of them lays the page out again. */}
-        <div className="relative w-full h-1 rounded-full bg-white/10 overflow-hidden">
-          <div className="absolute inset-0 bg-white/10" style={{ transform: `translateX(${duration ? (buffered / duration) * 100 - 100 : -100}%)` }} />
-          <div className="absolute inset-0 rounded-full bg-zs-text group-hover:bg-zs-accent-light" style={{ transform: `translateX(${pct * 100 - 100}%)` }} />
-        </div>
-        <div className="absolute inset-x-0 pointer-events-none" style={{ transform: `translateX(${pct * 100}%)` }}>
-          <div className="w-3 h-3 -ml-1.5 rounded-full bg-white opacity-0 group-hover:opacity-100" />
-        </div>
+  const bar = (
+    <div ref={barRef} className={`group h-4 flex items-center cursor-pointer ${edge ? 'absolute left-5 right-5 -top-2' : 'relative flex-1'}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}>
+      {/* Moved with transforms: four updates a second, none of them lays the page out again. */}
+      <div className="seek-track">
+        <div className="absolute inset-0 bg-white/10" style={{ transform: `translateX(${duration ? (buffered / duration) * 100 - 100 : -100}%)` }} />
+        <div className="absolute inset-0 rounded-full bg-zs-accent-hi" style={{ transform: `translateX(${pct * 100 - 100}%)` }} />
       </div>
-      <span className="text-[11px] text-zs-muted w-10 tabular-nums">{formatTime(duration)}</span>
+      <div className="absolute inset-x-0 pointer-events-none" style={{ transform: `translateX(${pct * 100}%)` }}>
+        <div className="w-3 h-3 -ml-1.5 rounded-full bg-white opacity-0 group-hover:opacity-100" />
+      </div>
     </div>
   )
+  return edge ? bar : <div className="flex items-center gap-2 w-full"><Clock />{bar}<Clock total /></div>
 }
 
 /** The play/pause button, shared by the bottom player and the full screen. Loading turns a ring around it. */
@@ -84,7 +100,7 @@ export function PlayButton({ className, icon }: { className: string; icon: strin
       aria-busy={loading}
       disabled={!track}
       onClick={() => setIsPlaying((p) => !p)}
-      className={`btn-primary relative shrink-0 disabled:opacity-30 ${className}`}
+      className={`play-btn relative shrink-0 disabled:opacity-30 ${className}`}
     >
       {isPlaying ? <Pause className={icon} fill="currentColor" strokeWidth={0} /> : <Play className={`${icon} translate-x-[6%]`} fill="currentColor" />}
       {loading && <span className="play-ring" />}
@@ -192,7 +208,7 @@ export function QualityLabel() {
   const zs = meta.quality === 'zs'
   const detail = `${meta.codec} ${meta.kbps} kbps · ${meta.sampleRate ? `${meta.sampleRate / 1000} kHz` : ''}${meta.engine === 'zs' ? ' · ZS Engine' : ''}`
   return (
-    <span title={detail} className={`text-[11px] font-medium whitespace-nowrap ${zs ? 'text-zs-accent-light' : 'text-zs-muted'}`}>
+    <span title={detail} className={`whitespace-nowrap font-semibold ${zs ? 'q-badge' : 'text-[11px] !font-medium text-zs-muted'}`}>
       {t(`q.${meta.quality}` as const)}
     </span>
   )
@@ -215,11 +231,11 @@ export default function Player() {
   const liked = track ? likedIds.has(track.id) : false
 
   return (
-    <div className="player-bar absolute left-3 right-3 bottom-3 z-30 h-[78px] grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center pl-[11px] pr-5 gap-6">
+    <div className="player-bar absolute left-4 right-4 bottom-4 z-30 h-[72px] grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center pl-3 pr-5 gap-6">
       <div className="flex items-center gap-3 min-w-0">
         {track && (
           <>
-            <Cover key={track.id} src={track.thumbnail} size={120} className="cover-in w-14 h-14" rounded="rounded-xl" />
+            <Cover key={track.id} src={track.thumbnail} size={120} className="cover-in w-12 h-12" rounded="rounded-[10px]" />
             <div className="min-w-0" onContextMenu={(e) => openMenu(e, track)}>
               <div
                 className={`text-sm font-semibold truncate text-zs-text ${track.albumId ? 'hover:underline cursor-pointer' : ''}`}
@@ -227,7 +243,7 @@ export default function Player() {
               >
                 {track.title}
               </div>
-              <div className="mt-0.5 flex items-baseline gap-2 min-w-0">
+              <div className="mt-0.5 flex items-center gap-2 min-w-0">
                 <ArtistLink track={track} />
                 <QualityLabel />
               </div>
@@ -239,8 +255,8 @@ export default function Player() {
         )}
       </div>
 
-      <div className="flex flex-col items-center gap-0.5 min-w-0">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
+          <Clock />
           <IconBtn title={t(shuffle ? 'player.shuffleOff' : 'player.shuffleOn')} active={shuffle} onClick={() => toggleShuffle()} className="w-9 h-9">
             <Shuffle className="w-[18px] h-[18px]" />
           </IconBtn>
@@ -254,8 +270,7 @@ export default function Player() {
           <IconBtn title={t('player.repeat')} active={repeat !== 'off'} onClick={() => cycleRepeat()} className="w-9 h-9">
             {repeat === 'one' ? <Repeat1 className="w-[18px] h-[18px]" /> : <Repeat className="w-[18px] h-[18px]" />}
           </IconBtn>
-        </div>
-        <div className="w-full max-w-2xl"><Seekbar /></div>
+          <Clock total />
       </div>
 
       <div className="flex items-center justify-end gap-1 min-w-0">
@@ -271,6 +286,7 @@ export default function Player() {
         <MoreMenu />
         <VolumeControl />
       </div>
+      <Seekbar edge />
     </div>
   )
 }
